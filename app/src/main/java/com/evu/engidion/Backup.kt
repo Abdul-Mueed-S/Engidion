@@ -17,6 +17,11 @@ object Backup {
         var count = 0
         val output = context.contentResolver.openOutputStream(uri) ?: error("Cannot write")
         ZipOutputStream(output.buffered()).use { zip ->
+            fun text(name: String, content: String) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray())
+                zip.closeEntry()
+            }
             val subjects = JSONArray()
             db.subjects().forEach { subject ->
                 val items = JSONArray()
@@ -51,16 +56,28 @@ object Backup {
                         .put("items", items)
                 )
             }
-            zip.putNextEntry(ZipEntry("data.json"))
-            zip.write(JSONObject().put("subjects", subjects).toString().toByteArray())
-            zip.closeEntry()
+            val tasks = JSONArray()
+            TaskDb.get(context).all().forEach {
+                tasks.put(
+                    JSONObject()
+                        .put("title", it.title)
+                        .put("note", it.note)
+                        .put("subject", it.subject)
+                        .put("due", it.due)
+                        .put("lead", it.lead)
+                        .put("every", it.every)
+                        .put("done", it.done)
+                )
+            }
+            text("tasks.json", tasks.toString())
+            text("data.json", JSONObject().put("subjects", subjects).toString())
         }
         return count
     }
 
     /**
      * Merges the backup into the app, or replaces everything when [replace] is true.
-     * The database changes are one transaction, so a failure leaves your data as it was.
+     * Subjects and items change in one transaction, so a failure leaves them as they were.
      */
     fun restore(context: Context, uri: Uri, replace: Boolean): Int {
         val temp = File(context.cacheDir, "restore").apply {
@@ -69,23 +86,27 @@ object Backup {
         }
         try {
             var data: String? = null
+            var taskData: String? = null
             val files = HashMap<String, File>()
             val input = context.contentResolver.openInputStream(uri) ?: error("Cannot read")
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (entry.name == "data.json") {
-                        data = zip.readBytes().decodeToString()
-                    } else {
-                        // Entry names are never used as paths
-                        val file = File(temp, "${files.size}")
-                        file.outputStream().use { zip.copyTo(it) }
-                        files[entry.name] = file
+                    when (entry.name) {
+                        "data.json" -> data = zip.readBytes().decodeToString()
+                        "tasks.json" -> taskData = zip.readBytes().decodeToString()
+                        else -> {
+                            // Entry names are never used as paths
+                            val file = File(temp, "${files.size}")
+                            file.outputStream().use { zip.copyTo(it) }
+                            files[entry.name] = file
+                        }
                     }
                 }
             }
             val subjects = JSONObject(data ?: error("Not an Engidion backup"))
                 .getJSONArray("subjects")
+            val tasks = taskData?.let { JSONArray(it) }
 
             val db = Db.get(context)
             val oldSubjects = if (replace) db.subjects() else emptyList()
@@ -141,9 +162,31 @@ object Backup {
                 it.parentFile?.delete()
             }
             oldSubjects.forEach { Shortcuts.remove(context, it.id) }
+            if (tasks != null) restoreTasks(context, tasks, replace)
             return added
         } finally {
             temp.deleteRecursively()
         }
+    }
+
+    private fun restoreTasks(context: Context, tasks: JSONArray, replace: Boolean) {
+        val db = TaskDb.get(context)
+        if (replace) {
+            db.all().forEach {
+                Reminders.cancel(context, it.id)
+                db.delete(it.id)
+            }
+        }
+        val present = db.all().map { it.title to it.due }.toSet()
+        for (i in 0 until tasks.length()) {
+            val o = tasks.getJSONObject(i)
+            val task = Task(
+                0L, o.getString("title"), o.optString("note"), o.optString("subject"),
+                o.getLong("due"), o.optInt("lead"), o.optInt("every"), o.optBoolean("done")
+            )
+            if ((task.title to task.due) !in present) db.save(task)
+        }
+        Reminders.rescheduleAll(context)
+        Widgets.refresh(context)
     }
 }

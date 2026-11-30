@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Corners and density -->
     <style name="Ovr.Sharp" parent=""><item name="appCorner">2dp</item></style>
     <style name="Ovr.Round" parent=""><item name="appCorner">28dp</item></style>
-    <style name="Ovr.Compact" parent=""><item name="appRowPadding">6dp</item></style>
+    <style name="Ovr.Compact" parent=""><item name="appRowPadding">9dp</item></style>
 
-    <!-- Accent -->
     <style name="Ovr.Accent.Blue" parent=""><item name="colorPrimary">#1E88E5</item><item name="colorOnPrimary">#FFFFFF</item></style>
     <style name="Ovr.Accent.Purple" parent=""><item name="colorPrimary">#7C4DFF</item><item name="colorOnPrimary">#FFFFFF</item></style>
     <style name="Ovr.Accent.Teal" parent=""><item name="colorPrimary">#00897B</item><item name="colorOnPrimary">#FFFFFF</item></style>
@@ -13,7 +11,6 @@
     <style name="Ovr.Accent.Amber" parent=""><item name="colorPrimary">#FFB74D</item><item name="colorOnPrimary">#000000</item></style>
     <style name="Ovr.Accent.Red" parent=""><item name="colorPrimary">#E53935</item><item name="colorOnPrimary">#FFFFFF</item></style>
 
-    <!-- Buttons -->
     <style name="Ovr.Button.Blue" parent=""><item name="appButtonColor">#1E88E5</item><item name="appOnButtonColor">#FFFFFF</item></style>
     <style name="Ovr.Button.Purple" parent=""><item name="appButtonColor">#7C4DFF</item><item name="appOnButtonColor">#FFFFFF</item></style>
     <style name="Ovr.Button.Teal" parent=""><item name="appButtonColor">#00897B</item><item name="appOnButtonColor">#FFFFFF</item></style>
@@ -21,7 +18,6 @@
     <style name="Ovr.Button.Amber" parent=""><item name="appButtonColor">#FFB74D</item><item name="appOnButtonColor">#000000</item></style>
     <style name="Ovr.Button.Red" parent=""><item name="appButtonColor">#E53935</item><item name="appOnButtonColor">#FFFFFF</item></style>
 
-    <!-- Badges -->
     <style name="Ovr.Badge.Blue" parent=""><item name="appBadgeColor">#1E88E5</item><item name="appOnBadgeColor">#FFFFFF</item></style>
     <style name="Ovr.Badge.Purple" parent=""><item name="appBadgeColor">#7C4DFF</item><item name="appOnBadgeColor">#FFFFFF</item></style>
     <style name="Ovr.Badge.Teal" parent=""><item name="appBadgeColor">#00897B</item><item name="appOnBadgeColor">#FFFFFF</item></style>
@@ -29,24 +25,29 @@
     <style name="Ovr.Badge.Amber" parent=""><item name="appBadgeColor">#FFB74D</item><item name="appOnBadgeColor">#000000</item></style>
     <style name="Ovr.Badge.Red" parent=""><item name="appBadgeColor">#E53935</item><item name="appOnBadgeColor">#FFFFFF</item></style>
 
-    <!-- Screen background -->
+    <style name="Ovr.Delete.Red" parent=""><item name="colorError">#E53935</item></style>
+    <style name="Ovr.Delete.Rose" parent=""><item name="colorError">#E57373</item></style>
+    <style name="Ovr.Delete.Orange" parent=""><item name="colorError">#FB8C00</item></style>
+    <style name="Ovr.Delete.Grey" parent=""><item name="colorError">#9E9E9E</item></style>
+
     <style name="Ovr.Background.Black" parent=""><item name="android:colorBackground">#000000</item><item name="colorSurface">#000000</item></style>
     <style name="Ovr.Background.Navy" parent=""><item name="android:colorBackground">#0F1A22</item><item name="colorSurface">#0F1A22</item></style>
     <style name="Ovr.Background.Forest" parent=""><item name="android:colorBackground">#132016</item><item name="colorSurface">#132016</item></style>
     <style name="Ovr.Background.Cream" parent=""><item name="android:colorBackground">#FBEFE3</item><item name="colorSurface">#FBEFE3</item></style>
     <style name="Ovr.Background.White" parent=""><item name="android:colorBackground">#FFFFFF</item><item name="colorSurface">#FFFFFF</item></style>
 
-    <!-- Cards and dialogs -->
     <style name="Ovr.Surface.Graphite" parent=""><item name="colorSurfaceContainer">#2A2A2A</item><item name="colorSurfaceContainerHigh">#2A2A2A</item></style>
     <style name="Ovr.Surface.Slate" parent=""><item name="colorSurfaceContainer">#1E2A38</item><item name="colorSurfaceContainerHigh">#1E2A38</item></style>
     <style name="Ovr.Surface.Moss" parent=""><item name="colorSurfaceContainer">#1B2A1E</item><item name="colorSurfaceContainerHigh">#1B2A1E</item></style>
     <style name="Ovr.Surface.Sand" parent=""><item name="colorSurfaceContainer">#F5E1CC</item><item name="colorSurfaceContainerHigh">#F5E1CC</item></style>
     <style name="Ovr.Surface.Snow" parent=""><item name="colorSurfaceContainer">#FFFFFF</item><item name="colorSurfaceContainerHigh">#FFFFFF</item></style>
 
-    <!-- Text -->
     <style name="Ovr.Text.White" parent=""><item name="colorOnSurface">#FFFFFF</item><item name="colorOnSurfaceVariant">#C8C8C8</item><item name="android:textColorPrimary">#FFFFFF</item></style>
     <style name="Ovr.Text.Ice" parent=""><item name="colorOnSurface">#D0E6F5</item><item name="colorOnSurfaceVariant">#9FB8CA</item><item name="android:textColorPrimary">#D0E6F5</item></style>
     <style name="Ovr.Text.Warm" parent=""><item name="colorOnSurface">#F5E9DD</item><item name="colorOnSurfaceVariant">#C4B6A8</item><item name="android:textColorPrimary">#F5E9DD</item></style>
     <style name="Ovr.Text.Black" parent=""><item name="colorOnSurface">#000000</item><item name="colorOnSurfaceVariant">#505050</item><item name="android:textColorPrimary">#000000</item></style>
     <style name="Ovr.Text.Navy" parent=""><item name="colorOnSurface">#1A2B33</item><item name="colorOnSurfaceVariant">#556872</item><item name="android:textColorPrimary">#1A2B33</item></style>
+
+    <style name="Pill" parent=""><item name="cornerSize">50%</item></style>
+    <style name="BlockButton" parent=""><item name="cornerSize">6dp</item></style>
 </resources>

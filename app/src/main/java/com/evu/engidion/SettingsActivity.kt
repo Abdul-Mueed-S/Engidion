@@ -22,21 +22,33 @@ fun AppCompatActivity.setupList(title: String, adapter: RowAdapter) {
 class SettingsActivity : AppCompatActivity() {
 
     private val adapter = RowAdapter(::open) {}
+    private val targets = listOf(
+        ThemesActivity::class.java, BackupActivity::class.java,
+        AttendanceActivity::class.java, TasksActivity::class.java
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupList("Settings", adapter)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        fun row(title: String, subtitle: String, section: String? = null) = Row(
+            title, subtitle, "", trailing = Trailing.CHEVRON, grouped = true, section = section
+        )
         adapter.submit(
             listOf(
-                Row("Appearance", "Themes, colours, corners, text size", "Aa"),
-                Row("Backup & restore", "Automatic backups to a folder", "⟳")
+                row("Themes", AppPrefs.themeName(this), "Appearance"),
+                row("Backup & restore", "Automatic backups to a folder", "Data & backup"),
+                row("Attendance", "Classes and target", "Study"),
+                row("Tasks", "Reminders and deadlines")
             )
         )
     }
 
     private fun open(position: Int) {
-        val target = if (position == 0) ThemesActivity::class.java else BackupActivity::class.java
-        startActivity(Intent(this, target))
+        targets.getOrNull(position)?.let { startActivity(Intent(this, it)) }
     }
 }

@@ -1,109 +1,115 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Engidion" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorOnPrimary">@color/on_primary</item>
-        <item name="colorPrimaryContainer">@color/container</item>
-        <item name="colorOnPrimaryContainer">@color/on_container</item>
-        <item name="android:colorBackground">@color/background</item>
-        <item name="colorSurface">@color/background</item>
-        <item name="colorSurfaceContainer">@color/surface</item>
-        <item name="appButtonColor">?attr/colorPrimaryContainer</item>
-        <item name="appOnButtonColor">?attr/colorOnPrimaryContainer</item>
-        <item name="appBadgeColor">?attr/colorPrimaryContainer</item>
-        <item name="appOnBadgeColor">?attr/colorOnPrimaryContainer</item>
-        <item name="appCorner">14dp</item>
-        <item name="appRowPadding">12dp</item>
-    </style>
+    <style name="Theme.Engidion" parent="App.Monochrome" />
 
     <style name="Theme.Engidion.Share">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 
-    <style name="Base.Light" parent="Theme.Material3.Light.NoActionBar">
-        <item name="appButtonColor">?attr/colorPrimaryContainer</item>
-        <item name="appOnButtonColor">?attr/colorOnPrimaryContainer</item>
-        <item name="appBadgeColor">?attr/colorPrimaryContainer</item>
-        <item name="appOnBadgeColor">?attr/colorOnPrimaryContainer</item>
-        <item name="appCorner">14dp</item>
-        <item name="appRowPadding">12dp</item>
-    </style>
-
     <style name="Base.Dark" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="appButtonColor">?attr/colorPrimaryContainer</item>
-        <item name="appOnButtonColor">?attr/colorOnPrimaryContainer</item>
+        <item name="android:colorBackground">#1D1D1D</item>
+        <item name="colorSurface">#1D1D1D</item>
+        <item name="colorSurfaceContainer">#2A2A2A</item>
+        <item name="colorSurfaceContainerHigh">#2A2A2A</item>
+        <item name="colorOnSurface">#D4D4D4</item>
+        <item name="colorOnSurfaceVariant">#8F8F8F</item>
+        <item name="colorOutlineVariant">#484848</item>
+        <item name="appButtonColor">?attr/colorPrimary</item>
+        <item name="appOnButtonColor">?attr/colorOnPrimary</item>
         <item name="appBadgeColor">?attr/colorPrimaryContainer</item>
         <item name="appOnBadgeColor">?attr/colorOnPrimaryContainer</item>
-        <item name="appCorner">14dp</item>
-        <item name="appRowPadding">12dp</item>
+        <item name="appCorner">18dp</item>
+        <item name="appRowPadding">16dp</item>
     </style>
 
-    <!-- Light themes -->
-    <style name="App.Snow" parent="Base.Light">
-        <item name="colorPrimary">#2F4B7C</item>
-        <item name="colorPrimaryContainer">#DDE6F6</item>
-        <item name="colorOnPrimaryContainer">#14274A</item>
-        <item name="colorSecondaryContainer">#DDE6F6</item>
-        <item name="android:colorBackground">#F7F8FA</item>
-        <item name="colorSurface">#F7F8FA</item>
+    <style name="Base.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:colorBackground">#F2F1F5</item>
+        <item name="colorSurface">#F2F1F5</item>
         <item name="colorSurfaceContainer">#FFFFFF</item>
         <item name="colorSurfaceContainerHigh">#FFFFFF</item>
+        <item name="colorOnSurface">#1C1C1C</item>
+        <item name="colorOnSurfaceVariant">#68666E</item>
+        <item name="colorOutlineVariant">#DAD8E0</item>
+        <item name="appButtonColor">?attr/colorPrimary</item>
+        <item name="appOnButtonColor">?attr/colorOnPrimary</item>
+        <item name="appBadgeColor">?attr/colorPrimaryContainer</item>
+        <item name="appOnBadgeColor">?attr/colorOnPrimaryContainer</item>
+        <item name="appCorner">18dp</item>
+        <item name="appRowPadding">16dp</item>
     </style>
 
-    <style name="App.Sand" parent="Base.Light">
-        <item name="colorPrimary">#8A5A2B</item>
-        <item name="colorPrimaryContainer">#F5E1CC</item>
-        <item name="colorOnPrimaryContainer">#3A2410</item>
-        <item name="colorSecondaryContainer">#F5E1CC</item>
-        <item name="android:colorBackground">#FBF5EE</item>
-        <item name="colorSurface">#FBF5EE</item>
-        <item name="colorSurfaceContainer">#FFFDFA</item>
-        <item name="colorSurfaceContainerHigh">#FFFDFA</item>
-    </style>
-
-    <style name="App.Mint" parent="Base.Light">
-        <item name="colorPrimary">#1F6B52</item>
-        <item name="colorPrimaryContainer">#D3EDE2</item>
-        <item name="colorOnPrimaryContainer">#0C3527</item>
-        <item name="colorSecondaryContainer">#D3EDE2</item>
-        <item name="android:colorBackground">#F4F9F6</item>
-        <item name="colorSurface">#F4F9F6</item>
-        <item name="colorSurfaceContainer">#FFFFFF</item>
-        <item name="colorSurfaceContainerHigh">#FFFFFF</item>
-    </style>
-
-    <!-- Dark themes -->
-    <style name="App.Slate" parent="Base.Dark">
-        <item name="colorPrimary">#A9C1F0</item>
-        <item name="colorPrimaryContainer">#2A3A5C</item>
-        <item name="colorOnPrimaryContainer">#DCE6FA</item>
-        <item name="colorSecondaryContainer">#2A3A5C</item>
-        <item name="android:colorBackground">#0F1115</item>
-        <item name="colorSurface">#0F1115</item>
-        <item name="colorSurfaceContainer">#181B21</item>
-        <item name="colorSurfaceContainerHigh">#1F232B</item>
-    </style>
-
-    <style name="App.Black" parent="Base.Dark">
+    <style name="App.Purple" parent="Base.Dark">
         <item name="colorPrimary">#B085F5</item>
-        <item name="colorPrimaryContainer">#33244D</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#3B2D55</item>
         <item name="colorOnPrimaryContainer">#EBDDFF</item>
-        <item name="colorSecondaryContainer">#33244D</item>
+    </style>
+
+    <style name="App.Light" parent="Base.Light">
+        <item name="colorPrimary">#7C4DFF</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#E6DDFF</item>
+        <item name="colorOnPrimaryContainer">#25115E</item>
+    </style>
+
+    <style name="App.LightOcean" parent="Base.Light">
+        <item name="colorPrimary">#0288D1</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D3ECFA</item>
+        <item name="colorOnPrimaryContainer">#00344F</item>
+    </style>
+
+    <style name="App.LightForest" parent="Base.Light">
+        <item name="colorPrimary">#388E3C</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#DAEFDB</item>
+        <item name="colorOnPrimaryContainer">#0F3512</item>
+    </style>
+
+    <style name="App.LightSunset" parent="Base.Light">
+        <item name="colorPrimary">#F57C00</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#FFE6CC</item>
+        <item name="colorOnPrimaryContainer">#4A2500</item>
+    </style>
+
+    <style name="App.TrueDark" parent="Base.Dark">
+        <item name="colorPrimary">#00E5FF</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#00363D</item>
+        <item name="colorOnPrimaryContainer">#B3F5FF</item>
         <item name="android:colorBackground">#000000</item>
         <item name="colorSurface">#000000</item>
         <item name="colorSurfaceContainer">#141414</item>
-        <item name="colorSurfaceContainerHigh">#1C1C1C</item>
+        <item name="colorSurfaceContainerHigh">#1A1A1A</item>
+    </style>
+
+    <style name="App.Ocean" parent="Base.Dark">
+        <item name="colorPrimary">#4FC3F7</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#1C3F52</item>
+        <item name="colorOnPrimaryContainer">#CDEFFF</item>
     </style>
 
     <style name="App.Forest" parent="Base.Dark">
-        <item name="colorPrimary">#8FD3A8</item>
-        <item name="colorPrimaryContainer">#1F4A32</item>
-        <item name="colorOnPrimaryContainer">#D4F2DF</item>
-        <item name="colorSecondaryContainer">#1F4A32</item>
-        <item name="android:colorBackground">#0E1711</item>
-        <item name="colorSurface">#0E1711</item>
-        <item name="colorSurfaceContainer">#17241B</item>
-        <item name="colorSurfaceContainerHigh">#1E2E23</item>
+        <item name="colorPrimary">#81C784</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#27432A</item>
+        <item name="colorOnPrimaryContainer">#D6F2D7</item>
+    </style>
+
+    <style name="App.Sunset" parent="Base.Dark">
+        <item name="colorPrimary">#FFB74D</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#4D3516</item>
+        <item name="colorOnPrimaryContainer">#FFE3BC</item>
+    </style>
+
+    <style name="App.Monochrome" parent="Base.Dark">
+        <item name="colorPrimary">#B0B0B0</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorPrimaryContainer">#3A3A3A</item>
+        <item name="colorOnPrimaryContainer">#E0E0E0</item>
     </style>
 </resources>

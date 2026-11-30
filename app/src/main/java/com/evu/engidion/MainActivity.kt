@@ -26,7 +26,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_list)
         findViewById<View>(R.id.root).padForSystemBars()
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
-            title = "Engidion"
+            title = "  Engidion"
+            setLogo(R.drawable.ic_logo)
+            addAction(this, "Tasks") {
+                startActivity(Intent(this@MainActivity, TasksActivity::class.java))
+            }
             addAction(this, "★ Important") {
                 startActivity(
                     Intent(this@MainActivity, SubjectActivity::class.java)

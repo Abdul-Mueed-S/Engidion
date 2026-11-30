@@ -3,13 +3,25 @@ package com.evu.engidion
 import android.content.Context
 import android.content.res.Configuration
 
+class AppTheme(val style: Int, val hex: String, val light: Boolean)
+
 class ColorChoice(val name: String, val hex: String, val style: Int)
 
 class ColorRole(val key: String, val label: String, val choices: List<ColorChoice>)
 
 object AppPrefs {
-    val LIGHT = linkedMapOf("Snow" to R.style.App_Snow, "Sand" to R.style.App_Sand, "Mint" to R.style.App_Mint)
-    val DARK = linkedMapOf("Slate" to R.style.App_Slate, "Black" to R.style.App_Black, "Forest" to R.style.App_Forest)
+    val THEMES = linkedMapOf(
+        "Default (Purple)" to AppTheme(R.style.App_Purple, "#B085F5", false),
+        "Light" to AppTheme(R.style.App_Light, "#7C4DFF", true),
+        "Light Ocean" to AppTheme(R.style.App_LightOcean, "#0288D1", true),
+        "Light Forest" to AppTheme(R.style.App_LightForest, "#388E3C", true),
+        "Light Sunset" to AppTheme(R.style.App_LightSunset, "#F57C00", true),
+        "True Dark" to AppTheme(R.style.App_TrueDark, "#00E5FF", false),
+        "Ocean" to AppTheme(R.style.App_Ocean, "#4FC3F7", false),
+        "Forest" to AppTheme(R.style.App_Forest, "#81C784", false),
+        "Sunset" to AppTheme(R.style.App_Sunset, "#FFB74D", false),
+        "Monochrome" to AppTheme(R.style.App_Monochrome, "#B0B0B0", false)
+    )
     val CORNERS = listOf("Sharp", "Soft", "Round")
     val TEXT_SIZES = linkedMapOf("Small" to 0.9f, "Normal" to 1f, "Large" to 1.15f, "Extra large" to 1.3f)
 
@@ -19,8 +31,26 @@ object AppPrefs {
         return styles.mapIndexed { i, style -> ColorChoice(names[i], hex[i], style) }
     }
 
-    // Order matters: later overlays win
+    // Later overlays win
     val ROLES = listOf(
+        ColorRole("accent", "Accent (status bar, selection)", vivid(
+            R.style.Ovr_Accent_Blue, R.style.Ovr_Accent_Purple, R.style.Ovr_Accent_Teal,
+            R.style.Ovr_Accent_Green, R.style.Ovr_Accent_Amber, R.style.Ovr_Accent_Red
+        )),
+        ColorRole("button", "Buttons", vivid(
+            R.style.Ovr_Button_Blue, R.style.Ovr_Button_Purple, R.style.Ovr_Button_Teal,
+            R.style.Ovr_Button_Green, R.style.Ovr_Button_Amber, R.style.Ovr_Button_Red
+        )),
+        ColorRole("badge", "Badges", vivid(
+            R.style.Ovr_Badge_Blue, R.style.Ovr_Badge_Purple, R.style.Ovr_Badge_Teal,
+            R.style.Ovr_Badge_Green, R.style.Ovr_Badge_Amber, R.style.Ovr_Badge_Red
+        )),
+        ColorRole("delete", "Delete & warnings", listOf(
+            ColorChoice("Red", "#E53935", R.style.Ovr_Delete_Red),
+            ColorChoice("Rose", "#E57373", R.style.Ovr_Delete_Rose),
+            ColorChoice("Orange", "#FB8C00", R.style.Ovr_Delete_Orange),
+            ColorChoice("Grey", "#9E9E9E", R.style.Ovr_Delete_Grey)
+        )),
         ColorRole("background", "Screen background", listOf(
             ColorChoice("Black", "#000000", R.style.Ovr_Background_Black),
             ColorChoice("Navy", "#0F1A22", R.style.Ovr_Background_Navy),
@@ -41,18 +71,6 @@ object AppPrefs {
             ColorChoice("Warm", "#F5E9DD", R.style.Ovr_Text_Warm),
             ColorChoice("Black", "#000000", R.style.Ovr_Text_Black),
             ColorChoice("Navy", "#1A2B33", R.style.Ovr_Text_Navy)
-        )),
-        ColorRole("accent", "Accent", vivid(
-            R.style.Ovr_Accent_Blue, R.style.Ovr_Accent_Purple, R.style.Ovr_Accent_Teal,
-            R.style.Ovr_Accent_Green, R.style.Ovr_Accent_Amber, R.style.Ovr_Accent_Red
-        )),
-        ColorRole("button", "Buttons", vivid(
-            R.style.Ovr_Button_Blue, R.style.Ovr_Button_Purple, R.style.Ovr_Button_Teal,
-            R.style.Ovr_Button_Green, R.style.Ovr_Button_Amber, R.style.Ovr_Button_Red
-        )),
-        ColorRole("badge", "Badges", vivid(
-            R.style.Ovr_Badge_Blue, R.style.Ovr_Badge_Purple, R.style.Ovr_Badge_Teal,
-            R.style.Ovr_Badge_Green, R.style.Ovr_Badge_Amber, R.style.Ovr_Badge_Red
         ))
     )
 
@@ -62,7 +80,6 @@ object AppPrefs {
 
     fun get(c: Context, key: String, default: String) = prefs(c).getString(key, default) ?: default
 
-    /** Saves an appearance setting and tells open screens to redraw. */
     fun set(c: Context, key: String, value: String?) {
         prefs(c).edit()
             .putString(key, value)
@@ -70,13 +87,23 @@ object AppPrefs {
             .apply()
     }
 
-    fun isAuto(c: Context) = get(c, "auto", "on") == "on"
+    fun isAuto(c: Context) = get(c, "auto", "off") == "on"
+
+    /** The theme chosen for light or dark mode when following the system. */
+    fun autoChoice(c: Context, light: Boolean): String {
+        val default = if (light) "Light" else "Monochrome"
+        val name = get(c, if (light) "light" else "dark", default)
+        return if (name in THEMES) name else default
+    }
 
     fun themeName(c: Context): String {
-        if (!isAuto(c)) return get(c, "theme", "Snow")
-        val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES
-        return if (night) get(c, "dark", "Slate") else get(c, "light", "Snow")
+        if (isAuto(c)) {
+            val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                    Configuration.UI_MODE_NIGHT_YES
+            return autoChoice(c, !night)
+        }
+        val name = get(c, "theme", "Monochrome")
+        return if (name in THEMES) name else "Monochrome"
     }
 
     fun reset(c: Context) {

@@ -1,6 +1,9 @@
 package com.evu.engidion
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -14,19 +17,30 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+
+enum class Trailing { MORE, CHEVRON, CHECK, TEXT, SWITCH, NONE }
 
 data class Row(
     val title: String,
     val subtitle: String,
     val badge: String,
     val path: String? = null,
-    val mime: String = ""
+    val mime: String = "",
+    val trailing: Trailing = Trailing.MORE,
+    val checked: Boolean = false,
+    val dot: Int? = null,
+    val grouped: Boolean = false,
+    val section: String? = null,
+    val label: String = ""
 )
 
 class RowAdapter(
@@ -37,10 +51,17 @@ class RowAdapter(
     private var rows: List<Row> = emptyList()
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
-        val title: TextView = view.findViewById(R.id.title)
-        val subtitle: TextView = view.findViewById(R.id.subtitle)
+        val section: TextView = view.findViewById(R.id.section)
+        val card: View = view.findViewById(R.id.card)
+        val leading: View = view.findViewById(R.id.leading)
         val badge: TextView = view.findViewById(R.id.badge)
         val thumb: ImageView = view.findViewById(R.id.thumb)
+        val dot: View = view.findViewById(R.id.dot)
+        val title: TextView = view.findViewById(R.id.title)
+        val subtitle: TextView = view.findViewById(R.id.subtitle)
+        val trailing: TextView = view.findViewById(R.id.trailing)
+        val toggle: MaterialSwitch = view.findViewById(R.id.toggle)
+        val divider: View = view.findViewById(R.id.divider)
     }
 
     fun submit(newRows: List<Row>) {
@@ -54,14 +75,70 @@ class RowAdapter(
 
     override fun getItemCount() = rows.size
 
+    private fun View.showIf(show: Boolean) {
+        visibility = if (show) View.VISIBLE else View.GONE
+    }
+
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val row = rows[position]
-        holder.title.text = row.title
-        holder.subtitle.text = row.subtitle
+        holder.section.showIf(row.section != null)
+        holder.section.text = row.section
+
+        val next = rows.getOrNull(position + 1)
+        val first = row.section != null || rows.getOrNull(position - 1)?.grouped != true
+        val last = next == null || next.section != null || !next.grouped
+        holder.card.setBackgroundResource(
+            when {
+                !row.grouped || (first && last) -> R.drawable.bg_rounded
+                first -> R.drawable.bg_group_top
+                last -> R.drawable.bg_group_bottom
+                else -> R.drawable.bg_group_middle
+            }
+        )
+        val gap = if (row.grouped) 0 else (5 * holder.card.resources.displayMetrics.density).toInt()
+        (holder.card.layoutParams as ViewGroup.MarginLayoutParams).apply {
+            topMargin = gap
+            bottomMargin = gap
+        }
+        holder.divider.showIf(row.grouped && !last)
+
+        holder.leading.showIf(row.badge.isNotEmpty())
         holder.badge.text = row.badge
         Thumbs.load(holder.thumb, row.path, row.mime)
-        holder.itemView.setOnClickListener { onClick(holder.bindingAdapterPosition) }
-        holder.itemView.setOnLongClickListener {
+        holder.dot.showIf(row.dot != null)
+        row.dot?.let { color ->
+            holder.dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color)
+                setStroke(1, Color.GRAY)
+            }
+        }
+
+        holder.title.text = row.title
+        holder.title.setTypeface(null, if (row.grouped) Typeface.NORMAL else Typeface.BOLD)
+        holder.subtitle.showIf(row.subtitle.isNotEmpty())
+        holder.subtitle.text = row.subtitle
+
+        holder.toggle.showIf(row.trailing == Trailing.SWITCH)
+        holder.toggle.isChecked = row.checked
+        holder.trailing.showIf(row.trailing != Trailing.SWITCH && row.trailing != Trailing.NONE)
+        holder.trailing.text = when (row.trailing) {
+            Trailing.MORE -> "⋮"
+            Trailing.CHEVRON -> "›"
+            Trailing.CHECK -> "✓"
+            Trailing.TEXT -> row.label
+            else -> ""
+        }
+        holder.trailing.textSize = if (row.trailing == Trailing.TEXT) 14f else 22f
+        if (row.trailing == Trailing.MORE) {
+            holder.trailing.setOnClickListener { onLongClick(holder.bindingAdapterPosition) }
+        } else {
+            holder.trailing.setOnClickListener(null)
+            holder.trailing.isClickable = false
+        }
+
+        holder.card.setOnClickListener { onClick(holder.bindingAdapterPosition) }
+        holder.card.setOnLongClickListener {
             onLongClick(holder.bindingAdapterPosition)
             true
         }
@@ -137,11 +214,14 @@ fun Context.subjectDialog(
 }
 
 fun Context.confirm(message: String, onYes: () -> Unit) {
-    MaterialAlertDialogBuilder(this)
+    val dialog = MaterialAlertDialogBuilder(this)
         .setMessage(message)
         .setPositiveButton("Delete") { _, _ -> onYes() }
         .setNegativeButton("Cancel", null)
         .show()
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(
+        MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError, Color.RED)
+    )
 }
 
 fun Context.toast(message: String) =

@@ -15,7 +15,7 @@ object Shortcuts {
     private fun info(context: Context, subject: Subject) =
         ShortcutInfoCompat.Builder(context, PREFIX + subject.id)
             .setShortLabel(subject.name)
-            .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_logo))
             .setIntent(
                 Intent(context, SubjectActivity::class.java)
                     .setAction(Intent.ACTION_VIEW)
@@ -25,8 +25,9 @@ object Shortcuts {
             .setLongLived(true)
             .build()
 
-    /** Recently opened subjects appear on the app icon and in the share sheet. */
+    /** Recently opened subjects appear on the app icon, share sheet and widget. */
     fun publish(context: Context) {
+        Widgets.refresh(context)
         val all = Db.get(context).subjects()
         val max = minOf(4, ShortcutManagerCompat.getMaxShortcutCountPerActivity(context))
         val recent = all.sortedByDescending { it.opened }.take(max)

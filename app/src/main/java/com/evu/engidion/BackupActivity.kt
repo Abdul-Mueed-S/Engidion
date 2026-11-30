@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.text.format.Formatter
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -13,6 +12,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.concurrent.thread
 
 class BackupActivity : AppCompatActivity() {
+
+    private class Saved(val uri: Uri, val time: Long, val name: String)
 
     private val actions = mutableListOf<() -> Unit>()
     private val adapter = RowAdapter({ actions.getOrNull(it)?.invoke() }) {}
@@ -38,42 +39,46 @@ class BackupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setupList("Backup & restore", adapter)
+        setupList("Backups", adapter)
         load()
     }
 
-    private fun date(time: Long) = DateFormat.format("d MMM yyyy, h:mm a", time).toString()
+    private fun date(time: Long) = DateFormat.format("MMM d, yyyy  •  h:mm a", time).toString()
 
     private fun load() {
         val number = ++loadNumber
         val app = applicationContext
         thread {
-            val uri = BackupPrefs.folder(app)
-            val folder = uri?.let { DocumentFile.fromTreeUri(app, it) }
-            val readable = folder != null && folder.canRead()
-            val name = if (readable) folder?.name ?: "Chosen" else null
-            val entries = try {
-                if (readable) BackupFiles.list(folder!!).map { Triple(it.file.uri, it.time.time, it.file.length()) }
-                else emptyList()
+            var name: String? = null
+            var saved = emptyList<Saved>()
+            try {
+                val folder = BackupPrefs.folder(app)?.let { DocumentFile.fromTreeUri(app, it) }
+                if (folder != null && folder.canRead()) {
+                    name = folder.name ?: "Chosen"
+                    saved = BackupFiles.list(folder)
+                        .map { Saved(it.file.uri, it.time.time, it.file.name ?: "") }
+                }
             } catch (e: Exception) {
-                emptyList()
+                // An unreadable folder shows as not chosen
             }
-            runOnUiThread { if (number == loadNumber) show(name, entries) }
+            runOnUiThread { if (number == loadNumber) show(name, saved) }
         }
     }
 
-    private fun show(folderName: String?, entries: List<Triple<Uri, Long, Long>>) {
+    private fun show(folderName: String?, saved: List<Saved>) {
         val rows = mutableListOf<Row>()
         actions.clear()
-        fun add(title: String, value: String, badge: String, action: () -> Unit) {
-            rows.add(Row(title, value, badge))
+        fun add(row: Row, action: () -> Unit) {
+            rows.add(row)
             actions.add(action)
         }
-
-        add("Backup folder", folderName ?: "Tap to choose", "DIR") { pickFolder.launch(null) }
+        fun setting(title: String, subtitle: String, section: String? = null) = Row(
+            title, subtitle, "", trailing = Trailing.CHEVRON, grouped = true, section = section
+        )
 
         val enabled = BackupPrefs.enabled(this)
-        add("Automatic backup", if (enabled) "On" else "Off", "AUTO") {
+        add(Row("Enable", "Automatic backup to your folder", "", trailing = Trailing.SWITCH,
+            checked = enabled, grouped = true, section = "Automatic backup")) {
             if (!enabled && folderName == null) {
                 toast("Choose a folder first")
             } else {
@@ -82,30 +87,31 @@ class BackupActivity : AppCompatActivity() {
                 load()
             }
         }
-
         val hours = BackupPrefs.hours(this)
         val every = if (hours % 24 == 0L) "Every ${hours / 24} day(s)" else "Every $hours hour(s)"
-        add("Frequency", every, "⏱") { chooseFrequency() }
-
+        add(setting("Frequency", every)) { chooseFrequency() }
         val keep = BackupPrefs.keep(this)
-        add("Keep", if (keep == 0) "All backups" else "Last $keep backups", "#") { chooseKeep() }
+        add(setting("Retention", if (keep == 0) "Keep all backups" else "Keep last $keep backups")) {
+            chooseKeep()
+        }
+        add(setting("Backup folder", folderName ?: "Not chosen")) { pickFolder.launch(null) }
 
         val last = BackupPrefs.lastTime(this)
         val status = if (last == 0L) "Never backed up"
-        else "${if (BackupPrefs.lastOk(this)) "Succeeded" else "Failed"} · ${date(last)}"
-        add("Back up now", status, "▲") {
+        else "Last: ${date(last)} — ${if (BackupPrefs.lastOk(this)) "Succeeded" else "Failed"}"
+        add(setting("Back up now", status, "Actions")) {
             if (folderName == null) toast("Choose a folder first") else backupNow()
         }
-
-        add("Restore from a file", "Pick any Engidion backup", "▼") {
+        add(setting("Restore from a file", "Pick any Engidion backup")) {
             pickFile.launch(
                 arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
             )
         }
 
-        entries.forEach { (uri, time, size) ->
-            add(date(time), "Tap to restore · ${Formatter.formatShortFileSize(this, size)}", "ZIP") {
-                confirmRestore(uri, "the backup from ${date(time)}")
+        saved.forEachIndexed { index, backup ->
+            add(Row(date(backup.time), backup.name, "", trailing = Trailing.TEXT, label = "Restore",
+                section = if (index == 0) "Saved backups" else null)) {
+                confirmRestore(backup.uri, "the backup from ${date(backup.time)}")
             }
         }
         adapter.submit(rows)
@@ -143,7 +149,7 @@ class BackupActivity : AppCompatActivity() {
         val values = intArrayOf(3, 5, 10, 20, 0)
         val labels = values.map { if (it == 0) "All" else "Last $it" }.toTypedArray()
         MaterialAlertDialogBuilder(this)
-            .setTitle("Keep")
+            .setTitle("Retention")
             .setItems(labels) { _, which ->
                 BackupPrefs.setKeep(this, values[which])
                 load()
@@ -169,12 +175,16 @@ class BackupActivity : AppCompatActivity() {
             .setMessage("Restore from $source?\n\nMerge adds what is missing. Replace all deletes your current data first.")
             .setPositiveButton("Merge") { _, _ -> restore(uri, replace = false) }
             .setNeutralButton("Replace all") { _, _ ->
-                MaterialAlertDialogBuilder(this)
-                    .setMessage("Delete everything in Engidion and replace it with $source? This cannot be undone.")
-                    .setPositiveButton("Replace") { _, _ -> restore(uri, replace = true) }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+                confirmReplace(uri, source)
             }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmReplace(uri: Uri, source: String) {
+        MaterialAlertDialogBuilder(this)
+            .setMessage("Delete everything in Engidion and replace it with $source? This cannot be undone.")
+            .setPositiveButton("Replace") { _, _ -> restore(uri, replace = true) }
             .setNegativeButton("Cancel", null)
             .show()
     }
