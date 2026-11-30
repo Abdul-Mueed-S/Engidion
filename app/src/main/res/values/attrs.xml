@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="appButtonColor" format="color|reference" />
+    <attr name="appOnButtonColor" format="color|reference" />
+    <attr name="appBadgeColor" format="color|reference" />
+    <attr name="appOnBadgeColor" format="color|reference" />
+    <attr name="appCorner" format="dimension" />
+    <attr name="appRowPadding" format="dimension" />
+</resources>

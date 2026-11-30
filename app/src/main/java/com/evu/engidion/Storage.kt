@@ -1,0 +1,68 @@
+package com.evu.engidion
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import java.io.File
+import java.util.UUID
+
+object Storage {
+
+    fun newFile(context: Context, name: String): File {
+        val safe = name.replace('/', '_').replace('\\', '_').takeLast(100)
+            .let { if (it.isBlank() || it == "." || it == "..") "file" else it }
+        val folder = File(context.filesDir, "docs/${UUID.randomUUID()}").apply { mkdirs() }
+        return File(folder, safe)
+    }
+
+    /** Copies the content behind [uri] into the app. Returns false if it failed. */
+    fun import(context: Context, subjectId: Long, uri: Uri, unit: String = ""): Boolean {
+        // Only accept content from other apps, never our own private files
+        if (uri.scheme != "content" || uri.authority == "${context.packageName}.files") return false
+        var target: File? = null
+        return try {
+            val resolver = context.contentResolver
+            var name = uri.lastPathSegment ?: "file"
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) name = it.getString(0) ?: name
+            }
+            val type = resolver.getType(uri)
+            if (!name.contains('.')) {
+                MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.let { name = "$name.$it" }
+            }
+            val file = newFile(context, name)
+            target = file
+            val input = resolver.openInputStream(uri) ?: error("Cannot read")
+            input.use { source -> file.outputStream().use { source.copyTo(it) } }
+            val mime = type
+                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+                ?: "application/octet-stream"
+            Db.get(context).addItem(subjectId, name, "file", file.absolutePath, mime, unit)
+            true
+        } catch (e: Exception) {
+            target?.delete()
+            false
+        }
+    }
+
+    /** Saves a PDF produced by the document scanner. */
+    fun saveScan(context: Context, subjectId: Long, uri: Uri, title: String, unit: String): Boolean =
+        try {
+            val file = newFile(context, "$title.pdf")
+            val input = context.contentResolver.openInputStream(uri) ?: error("Cannot read")
+            input.use { source -> file.outputStream().use { source.copyTo(it) } }
+            Db.get(context).addItem(
+                subjectId, title, "file", file.absolutePath, "application/pdf", unit
+            )
+            true
+        } catch (e: Exception) {
+            false
+        }
+
+    fun saveNote(context: Context, subjectId: Long, title: String, text: String, unit: String = "") {
+        val file = newFile(context, "$title.txt")
+        file.writeText(text)
+        Db.get(context).addItem(subjectId, title, "file", file.absolutePath, "text/plain", unit)
+    }
+}

@@ -1,0 +1,121 @@
+package com.evu.engidion
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.widget.EditText
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+
+class MainActivity : AppCompatActivity() {
+
+    private val db by lazy { Db.get(this) }
+    private val adapter = RowAdapter(::open, ::options)
+    private var shown: List<Subject> = emptyList()
+    private var category = "All"
+    private lateinit var search: EditText
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_list)
+        findViewById<View>(R.id.root).padForSystemBars()
+        findViewById<MaterialToolbar>(R.id.toolbar).apply {
+            title = "Engidion"
+            addAction(this, "★ Important") {
+                startActivity(
+                    Intent(this@MainActivity, SubjectActivity::class.java)
+                        .putExtra("id", SubjectActivity.IMPORTANT)
+                )
+            }
+            addAction(this, "Attendance") {
+                startActivity(Intent(this@MainActivity, AttendanceActivity::class.java))
+            }
+            addAction(this, "Settings") {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            }
+        }
+        findViewById<RecyclerView>(R.id.list).adapter = adapter
+        search = findViewById(R.id.search)
+        search.hint = "Search subjects"
+        search.onTextChanged { refresh() }
+        findViewById<ExtendedFloatingActionButton>(R.id.fab).apply {
+            text = "New subject"
+            setOnClickListener {
+                subjectDialog(null) { name, cat ->
+                    db.addSubject(name, cat)
+                    changed()
+                }
+            }
+        }
+    }
+
+    private fun addAction(toolbar: MaterialToolbar, label: String, action: () -> Unit) {
+        toolbar.menu.add(label).setOnMenuItemClickListener {
+            action()
+            true
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        changed()
+    }
+
+    private fun changed() {
+        refresh()
+        Shortcuts.publish(this)
+    }
+
+    private fun refresh() {
+        val all = db.subjects()
+        val categories = listOf("All") + all.map { it.category }.distinct().sorted()
+        if (category !in categories) category = "All"
+        findViewById<ChipGroup>(R.id.chips).show(categories, category) {
+            category = it
+            refresh()
+        }
+        val query = search.text.toString().trim()
+        shown = all.filter {
+            (category == "All" || it.category == category) && it.name.contains(query, ignoreCase = true)
+        }
+        adapter.submit(shown.map {
+            val initials = it.name.split(" ").filter { word -> word.isNotBlank() }
+                .take(2).joinToString("") { word -> word.take(1).uppercase() }
+            Row(it.name, "${it.category}  ·  ${it.count} item(s)", initials)
+        })
+        findViewById<View>(R.id.empty).visibility =
+            if (shown.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun open(position: Int) {
+        val subject = shown.getOrNull(position) ?: return
+        startActivity(Intent(this, SubjectActivity::class.java).putExtra("id", subject.id))
+    }
+
+    private fun options(position: Int) {
+        val subject = shown.getOrNull(position) ?: return
+        MaterialAlertDialogBuilder(this)
+            .setTitle(subject.name)
+            .setItems(arrayOf("Edit", "Add to home screen", "Delete")) { _, which ->
+                when (which) {
+                    0 -> subjectDialog(subject) { name, cat ->
+                        db.updateSubject(subject.id, name, cat)
+                        changed()
+                    }
+                    1 -> Shortcuts.pin(this, subject)
+                    2 -> confirm("Delete \"${subject.name}\" and everything in it?") {
+                        db.deleteSubject(subject.id)
+                        Shortcuts.remove(this, subject.id)
+                        changed()
+                    }
+                }
+            }
+            .show()
+    }
+}
