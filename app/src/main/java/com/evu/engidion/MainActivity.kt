@@ -4,10 +4,12 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
@@ -19,6 +21,7 @@ class MainActivity : AppCompatActivity() {
     private var shown: List<Subject> = emptyList()
     private var category = "All"
     private lateinit var search: EditText
+    private val semesters = (1..Semester.COUNT).map { "Sem $it" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -44,6 +47,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
             }
         }
+        findViewById<View>(R.id.unit_scroll).visibility = View.VISIBLE
         findViewById<RecyclerView>(R.id.list).adapter = adapter
         search = findViewById(R.id.search)
         search.hint = "Search subjects"
@@ -69,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         changed()
+        scrollToSemester()
     }
 
     private fun changed() {
@@ -76,7 +81,25 @@ class MainActivity : AppCompatActivity() {
         Shortcuts.publish(this)
     }
 
+    private fun scrollToSemester() {
+        val scroll = findViewById<HorizontalScrollView>(R.id.unit_scroll)
+        scroll.post {
+            val chips = findViewById<ChipGroup>(R.id.unit_chips)
+            for (i in 0 until chips.childCount) {
+                val chip = chips.getChildAt(i) as Chip
+                if (chip.isChecked) scroll.smoothScrollTo(chip.left, 0)
+            }
+        }
+    }
+
     private fun refresh() {
+        val sem = Semester.current(this)
+        findViewById<ChipGroup>(R.id.unit_chips).show(semesters, "Sem $sem") {
+            Semester.set(this, semesters.indexOf(it) + 1)
+            category = "All"
+            changed()
+        }
+
         val all = db.subjects()
         val categories = listOf("All") + all.map { it.category }.distinct().sorted()
         if (category !in categories) category = "All"
@@ -106,19 +129,30 @@ class MainActivity : AppCompatActivity() {
         val subject = shown.getOrNull(position) ?: return
         MaterialAlertDialogBuilder(this)
             .setTitle(subject.name)
-            .setItems(arrayOf("Edit", "Add to home screen", "Delete")) { _, which ->
+            .setItems(arrayOf("Edit", "Move to semester", "Add to home screen", "Delete")) { _, which ->
                 when (which) {
                     0 -> subjectDialog(subject) { name, cat ->
                         db.updateSubject(subject.id, name, cat)
                         changed()
                     }
-                    1 -> Shortcuts.pin(this, subject)
-                    2 -> confirm("Delete \"${subject.name}\" and everything in it?") {
+                    1 -> move(subject)
+                    2 -> Shortcuts.pin(this, subject)
+                    3 -> confirm("Delete \"${subject.name}\" and everything in it?") {
                         db.deleteSubject(subject.id)
                         Shortcuts.remove(this, subject.id)
                         changed()
                     }
                 }
+            }
+            .show()
+    }
+
+    private fun move(subject: Subject) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Move \"${subject.name}\" to")
+            .setItems(semesters.toTypedArray()) { _, which ->
+                db.moveSubject(subject.id, which + 1)
+                changed()
             }
             .show()
     }

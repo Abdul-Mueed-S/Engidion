@@ -19,7 +19,8 @@ import java.util.Calendar
 
 data class Task(
     val id: Long, val title: String, val note: String, val subject: String,
-    val due: Long, val lead: Int, val every: Int, val done: Boolean
+    val due: Long, val lead: Int, val every: Int, val done: Boolean,
+    val sem: Int = 0   // 0 means "not set yet"
 ) {
     /** First occurrence whose time minus [offset] is after [after]. */
     fun occurrence(after: Long, offset: Long = 0L): Long {
@@ -35,7 +36,8 @@ data class Task(
 
 fun formatWhen(time: Long) = DateFormat.format("EEE, d MMM · h:mm a", time).toString()
 
-class TaskDb private constructor(context: Context) : SQLiteOpenHelper(context, "tasks.db", null, 1) {
+class TaskDb private constructor(private val context: Context) :
+    SQLiteOpenHelper(context, "tasks.db", null, 2) {
 
     companion object {
         @Volatile private var instance: TaskDb? = null
@@ -49,24 +51,34 @@ class TaskDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             "CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, note TEXT, " +
                     "subject TEXT, due INTEGER, lead INTEGER, every INTEGER, done INTEGER)"
         )
+        onUpgrade(db, 1, 2)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE tasks ADD COLUMN sem INTEGER NOT NULL DEFAULT 1")
+    }
 
-    fun all(): List<Task> = readableDatabase.rawQuery(
-        "SELECT id, title, note, subject, due, lead, every, done FROM tasks", null
+    /** Tasks of every semester. */
+    fun everything(): List<Task> = readableDatabase.rawQuery(
+        "SELECT id, title, note, subject, due, lead, every, done, sem FROM tasks", null
     ).use { c ->
         buildList {
             while (c.moveToNext()) add(
                 Task(
                     c.getLong(0), c.getString(1), c.getString(2), c.getString(3),
-                    c.getLong(4), c.getInt(5), c.getInt(6), c.getInt(7) == 1
+                    c.getLong(4), c.getInt(5), c.getInt(6), c.getInt(7) == 1, c.getInt(8)
                 )
             )
         }
     }
 
-    fun get(id: Long) = all().find { it.id == id }
+    /** Tasks of the selected semester. */
+    fun all(): List<Task> {
+        val sem = Semester.current(context)
+        return everything().filter { it.sem == sem }
+    }
+
+    fun get(id: Long) = everything().find { it.id == id }
 
     /** Inserts when the id is 0, otherwise updates. Returns the id. */
     fun save(task: Task): Long {
@@ -78,8 +90,12 @@ class TaskDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             put("lead", task.lead)
             put("every", task.every)
             put("done", if (task.done) 1 else 0)
+            if (task.sem != 0) put("sem", task.sem)
         }
-        if (task.id == 0L) return writableDatabase.insert("tasks", null, values)
+        if (task.id == 0L) {
+            if (task.sem == 0) values.put("sem", Semester.current(context))
+            return writableDatabase.insert("tasks", null, values)
+        }
         writableDatabase.update("tasks", values, "id=?", arrayOf("${task.id}"))
         return task.id
     }
@@ -133,8 +149,9 @@ object Reminders {
         }
     }
 
+    /** Reminders ring for every semester, not only the selected one. */
     fun rescheduleAll(context: Context) {
-        TaskDb.get(context).all().forEach { schedule(context, it) }
+        TaskDb.get(context).everything().forEach { schedule(context, it) }
     }
 
     @SuppressLint("MissingPermission")

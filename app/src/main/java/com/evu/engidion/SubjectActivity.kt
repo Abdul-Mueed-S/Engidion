@@ -30,8 +30,6 @@ class SubjectActivity : AppCompatActivity() {
 
     companion object {
         const val IMPORTANT = -1L
-        private const val ALL_UNITS = "All units"
-        private val UNITS = (1..5).map { "Unit $it" }
     }
 
     private val db by lazy { Db.get(this) }
@@ -39,12 +37,8 @@ class SubjectActivity : AppCompatActivity() {
     private var shown: List<Item> = emptyList()
     private var subjectId = 0L
     private var filter = "All"
-    private var unitFilter = ALL_UNITS
     private var photoPath: String? = null
     private lateinit var search: EditText
-
-    /** New items go into whichever unit is selected. */
-    private val currentUnit get() = if (unitFilter == ALL_UNITS) "" else unitFilter
 
     private val pickFiles =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -55,7 +49,7 @@ class SubjectActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
             val file = photoPath?.let { File(it) } ?: return@registerForActivityResult
             if (saved) {
-                db.addItem(subjectId, file.name, "file", file.absolutePath, "image/jpeg", currentUnit)
+                db.addItem(subjectId, file.name, "file", file.absolutePath, "image/jpeg")
                 refresh()
             } else {
                 file.delete()
@@ -70,7 +64,7 @@ class SubjectActivity : AppCompatActivity() {
             val pdf = GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pdf
                 ?: return@registerForActivityResult
             val title = "Scan ${System.currentTimeMillis()}"
-            if (Storage.saveScan(this, subjectId, pdf.uri, title, currentUnit)) {
+            if (Storage.saveScan(this, subjectId, pdf.uri, title, "")) {
                 refresh()
                 toast("Saved. Long-press to rename.")
             } else {
@@ -84,7 +78,6 @@ class SubjectActivity : AppCompatActivity() {
         setContentView(R.layout.activity_list)
         subjectId = intent.getLongExtra("id", 0L)
         photoPath = savedInstanceState?.getString("photo")
-        unitFilter = savedInstanceState?.getString("unit") ?: ALL_UNITS
         val subject = db.subject(subjectId)
         if (subject == null && subjectId != IMPORTANT) {
             finish()
@@ -95,14 +88,13 @@ class SubjectActivity : AppCompatActivity() {
         findViewById<View>(R.id.root).padForSystemBars()
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
             title = subject?.name ?: "★ Important"
-            this.subtitle = subject?.category ?: "From all subjects"
+            this.subtitle = if (subject != null) "Sem ${subject.sem}  ·  ${subject.category}"
+            else "Sem ${Semester.current(this@SubjectActivity)}"
         }
         findViewById<RecyclerView>(R.id.list).adapter = adapter
         search = findViewById(R.id.search)
         search.hint = "Search"
         search.onTextChanged { refresh() }
-        findViewById<View>(R.id.unit_scroll).visibility =
-            if (subject == null) View.GONE else View.VISIBLE
         findViewById<ExtendedFloatingActionButton>(R.id.fab).apply {
             text = "Add"
             visibility = if (subject == null) View.GONE else View.VISIBLE
@@ -118,14 +110,7 @@ class SubjectActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("photo", photoPath)
-        outState.putString("unit", unitFilter)
     }
-
-    private fun allItems() =
-        if (subjectId == IMPORTANT) db.favourites() else db.items(subjectId)
-
-    private fun units(items: List<Item>) =
-        (UNITS + items.map { it.unit }.filter { it.isNotEmpty() }).distinct()
 
     private fun matchesType(item: Item) = when (filter) {
         "IMP" -> item.fav
@@ -138,23 +123,14 @@ class SubjectActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        val items = allItems()
-        findViewById<ChipGroup>(R.id.unit_chips)
-            .show(listOf(ALL_UNITS) + units(items), unitFilter) {
-                unitFilter = it
-                refresh()
-            }
         findViewById<ChipGroup>(R.id.chips)
             .show(listOf("All", "IMP", "Images", "PDFs", "Links", "Other"), filter) {
                 filter = it
                 refresh()
             }
+        val items = if (subjectId == IMPORTANT) db.favourites() else db.items(subjectId)
         val query = search.text.toString().trim()
-        shown = items.filter {
-            matchesType(it) &&
-                    (unitFilter == ALL_UNITS || it.unit == unitFilter) &&
-                    it.title.contains(query, ignoreCase = true)
-        }
+        shown = items.filter { matchesType(it) && it.title.contains(query, ignoreCase = true) }
         adapter.submit(shown.map { row(it) })
         findViewById<View>(R.id.empty).visibility =
             if (shown.isEmpty()) View.VISIBLE else View.GONE
@@ -162,13 +138,12 @@ class SubjectActivity : AppCompatActivity() {
 
     private fun row(item: Item): Row {
         val title = if (item.fav) "★ ${item.title}" else item.title
-        val unit = if (item.unit.isEmpty()) "" else "${item.unit}  ·  "
-        if (item.type == "link") return Row(title, unit + item.value, "LINK")
+        if (item.type == "link") return Row(title, item.value, "LINK")
         val file = File(item.value)
         val size = Formatter.formatShortFileSize(this, file.length())
         val date = DateUtils.getRelativeTimeSpanString(file.lastModified())
         val badge = file.extension.take(4).uppercase().ifEmpty { "FILE" }
-        return Row(title, "$unit$size  ·  $date", badge, item.value, item.mime)
+        return Row(title, "$size  ·  $date", badge, item.value, item.mime)
     }
 
     private fun showAddMenu() {
@@ -218,9 +193,8 @@ class SubjectActivity : AppCompatActivity() {
         toast("Importing...")
         val app = applicationContext
         val id = subjectId
-        val unit = currentUnit
         thread {
-            val failed = uris.count { !Storage.import(app, id, it, unit) }
+            val failed = uris.count { !Storage.import(app, id, it) }
             runOnUiThread {
                 refresh()
                 if (failed > 0) toast("$failed file(s) could not be imported")
@@ -232,7 +206,7 @@ class SubjectActivity : AppCompatActivity() {
         askText("Add link", "Paste URL") { raw ->
             val url = if (raw.contains("://")) raw else "https://$raw"
             askText("Name this link", "e.g. Assignment form", url) { title ->
-                db.addItem(subjectId, title, "link", url, "link", currentUnit)
+                db.addItem(subjectId, title, "link", url, "link")
                 refresh()
             }
         }
@@ -241,7 +215,7 @@ class SubjectActivity : AppCompatActivity() {
     private fun addNote() {
         askText("Quick note", "Title") { title ->
             askText(title, "Note") { text ->
-                Storage.saveNote(this, subjectId, title, text, currentUnit)
+                Storage.saveNote(this, subjectId, title, text)
                 refresh()
             }
         }
@@ -281,40 +255,21 @@ class SubjectActivity : AppCompatActivity() {
         val imp = if (item.fav) "Remove from IMP" else "Mark as IMP"
         MaterialAlertDialogBuilder(this)
             .setTitle(item.title)
-            .setItems(arrayOf(imp, "Move to unit", "Share", "Rename", "Delete")) { _, which ->
+            .setItems(arrayOf(imp, "Share", "Rename", "Delete")) { _, which ->
                 when (which) {
                     0 -> {
                         db.setFav(item.id, !item.fav)
                         refresh()
                     }
-                    1 -> moveToUnit(item)
-                    2 -> share(item)
-                    3 -> askText("Rename", "Name", item.title) {
+                    1 -> share(item)
+                    2 -> askText("Rename", "Name", item.title) {
                         db.renameItem(item.id, it)
                         refresh()
                     }
-                    4 -> confirm("Delete \"${item.title}\"?") {
+                    3 -> confirm("Delete \"${item.title}\"?") {
                         db.deleteItem(item)
                         refresh()
                     }
-                }
-            }
-            .show()
-    }
-
-    private fun moveToUnit(item: Item) {
-        val choices = listOf("No unit") + units(allItems()) + "Custom..."
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Move to")
-            .setItems(choices.toTypedArray()) { _, which ->
-                if (which == choices.lastIndex) {
-                    askText("Unit name", "e.g. Unit 6 or Lab") {
-                        db.setUnit(item.id, it)
-                        refresh()
-                    }
-                } else {
-                    db.setUnit(item.id, if (which == 0) "" else choices[which])
-                    refresh()
                 }
             }
             .show()

@@ -11,7 +11,7 @@ import java.util.zip.ZipOutputStream
 
 object Backup {
 
-    /** Writes everything into one zip. Returns the number of items saved. */
+    /** Writes every semester into one zip. Returns the number of items saved. */
     fun write(context: Context, uri: Uri): Int {
         val db = Db.get(context)
         var count = 0
@@ -23,7 +23,7 @@ object Backup {
                 zip.closeEntry()
             }
             val subjects = JSONArray()
-            db.subjects().forEach { subject ->
+            db.allSubjects().forEach { subject ->
                 val items = JSONArray()
                 db.items(subject.id).forEach { item ->
                     val json = JSONObject()
@@ -51,13 +51,14 @@ object Backup {
                     JSONObject()
                         .put("name", subject.name)
                         .put("category", subject.category)
+                        .put("sem", subject.sem)
                         .put("attended", subject.attended)
                         .put("held", subject.held)
                         .put("items", items)
                 )
             }
             val tasks = JSONArray()
-            TaskDb.get(context).all().forEach {
+            TaskDb.get(context).everything().forEach {
                 tasks.put(
                     JSONObject()
                         .put("title", it.title)
@@ -67,6 +68,7 @@ object Backup {
                         .put("lead", it.lead)
                         .put("every", it.every)
                         .put("done", it.done)
+                        .put("sem", it.sem)
                 )
             }
             text("tasks.json", tasks.toString())
@@ -109,7 +111,7 @@ object Backup {
             val tasks = taskData?.let { JSONArray(it) }
 
             val db = Db.get(context)
-            val oldSubjects = if (replace) db.subjects() else emptyList()
+            val oldSubjects = if (replace) db.allSubjects() else emptyList()
             val oldFiles = oldSubjects.flatMap { db.items(it.id) }
                 .filter { it.type == "file" }
                 .map { File(it.value) }
@@ -123,25 +125,27 @@ object Backup {
                 for (i in 0 until subjects.length()) {
                     val s = subjects.getJSONObject(i)
                     val name = s.getString("name")
-                    val existing = if (replace) null else db.subjects().find { it.name == name }
-                    val id = existing?.id ?: db.addSubject(name, s.getString("category"))
+                    // Backups made before semesters go to Sem 1
+                    val sem = s.optInt("sem", 1)
+                    val existing = if (replace) null
+                    else db.allSubjects().find { it.name == name && it.sem == sem }
+                    val id = existing?.id ?: db.addSubject(name, s.getString("category"), sem)
                     if (existing == null || existing.held == 0) {
                         db.setAttendance(id, s.optInt("attended"), s.optInt("held"))
                     }
                     val present = if (replace) emptySet() else db.items(id).map {
                         val detail = if (it.type == "link") it.value else "${File(it.value).length()}"
-                        listOf(it.title, it.type, it.unit, detail)
+                        listOf(it.title, it.type, detail)
                     }.toSet()
                     val items = s.getJSONArray("items")
                     for (j in 0 until items.length()) {
                         val o = items.getJSONObject(j)
                         val title = o.getString("title")
                         val type = o.getString("type")
-                        val unit = o.optString("unit")
                         val source = if (type == "file") files[o.getString("entry")] else null
                         if (type == "file" && source == null) error("Backup is incomplete")
                         val detail = source?.length()?.toString() ?: o.getString("value")
-                        if (listOf(title, type, unit, detail) in present) continue
+                        if (listOf(title, type, detail) in present) continue
                         val value = if (source != null) {
                             val target = Storage.newFile(context, o.getString("fileName"))
                             source.copyTo(target)
@@ -149,7 +153,10 @@ object Backup {
                         } else {
                             detail
                         }
-                        db.addItem(id, title, type, value, o.getString("mime"), unit, o.optBoolean("fav"))
+                        db.addItem(
+                            id, title, type, value, o.getString("mime"),
+                            o.optString("unit"), o.optBoolean("fav")
+                        )
                         count++
                     }
                 }
@@ -172,19 +179,20 @@ object Backup {
     private fun restoreTasks(context: Context, tasks: JSONArray, replace: Boolean) {
         val db = TaskDb.get(context)
         if (replace) {
-            db.all().forEach {
+            db.everything().forEach {
                 Reminders.cancel(context, it.id)
                 db.delete(it.id)
             }
         }
-        val present = db.all().map { it.title to it.due }.toSet()
+        val present = db.everything().map { Triple(it.title, it.due, it.sem) }.toSet()
         for (i in 0 until tasks.length()) {
             val o = tasks.getJSONObject(i)
             val task = Task(
                 0L, o.getString("title"), o.optString("note"), o.optString("subject"),
-                o.getLong("due"), o.optInt("lead"), o.optInt("every"), o.optBoolean("done")
+                o.getLong("due"), o.optInt("lead"), o.optInt("every"), o.optBoolean("done"),
+                o.optInt("sem", 1)
             )
-            if ((task.title to task.due) !in present) db.save(task)
+            if (Triple(task.title, task.due, task.sem) !in present) db.save(task)
         }
         Reminders.rescheduleAll(context)
         Widgets.refresh(context)
