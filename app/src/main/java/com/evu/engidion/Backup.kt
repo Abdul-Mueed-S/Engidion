@@ -47,6 +47,10 @@ object Backup {
                         }
                     }
                 }
+                val log = JSONArray()
+                db.log(subject.id).forEach {
+                    log.put(JSONObject().put("time", it.time).put("present", it.present))
+                }
                 subjects.put(
                     JSONObject()
                         .put("name", subject.name)
@@ -54,6 +58,7 @@ object Backup {
                         .put("sem", subject.sem)
                         .put("attended", subject.attended)
                         .put("held", subject.held)
+                        .put("log", log)
                         .put("items", items)
                 )
             }
@@ -119,19 +124,26 @@ object Backup {
             val added = db.transaction {
                 if (replace) {
                     db.writableDatabase.delete("items", null, null)
+                    db.writableDatabase.delete("attendance_log", null, null)
                     db.writableDatabase.delete("subjects", null, null)
                 }
                 var count = 0
                 for (i in 0 until subjects.length()) {
                     val s = subjects.getJSONObject(i)
                     val name = s.getString("name")
-                    // Backups made before semesters go to Sem 1
                     val sem = s.optInt("sem", 1)
                     val existing = if (replace) null
                     else db.allSubjects().find { it.name == name && it.sem == sem }
                     val id = existing?.id ?: db.addSubject(name, s.getString("category"), sem)
                     if (existing == null || existing.held == 0) {
                         db.setAttendance(id, s.optInt("attended"), s.optInt("held"))
+                        val log = s.optJSONArray("log")
+                        if (log != null && db.log(id).isEmpty()) {
+                            for (k in 0 until log.length()) {
+                                val mark = log.getJSONObject(k)
+                                db.addLog(id, mark.getLong("time"), mark.getBoolean("present"))
+                            }
+                        }
                     }
                     val present = if (replace) emptySet() else db.items(id).map {
                         val detail = if (it.type == "link") it.value else "${File(it.value).length()}"

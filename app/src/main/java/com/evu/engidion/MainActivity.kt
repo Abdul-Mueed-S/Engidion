@@ -4,12 +4,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
@@ -21,33 +22,31 @@ class MainActivity : AppCompatActivity() {
     private var shown: List<Subject> = emptyList()
     private var category = "All"
     private lateinit var search: EditText
+    private lateinit var drawer: DrawerLayout
+
+    private val drawerActions = mutableListOf<() -> Unit>()
+    private val drawerAdapter = RowAdapter({ drawerActions.getOrNull(it)?.invoke() }) {}
+    private var semestersOpen = false
+
     private val semesters = (1..Semester.COUNT).map { "Sem $it" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_list)
+        setContentView(R.layout.activity_main)
         findViewById<View>(R.id.root).padForSystemBars()
-        findViewById<MaterialToolbar>(R.id.toolbar).apply {
-            title = "  Engidion"
-            setLogo(R.drawable.ic_logo)
-            addAction(this, "Tasks") {
-                startActivity(Intent(this@MainActivity, TasksActivity::class.java))
-            }
-            addAction(this, "★ Important") {
-                startActivity(
-                    Intent(this@MainActivity, SubjectActivity::class.java)
-                        .putExtra("id", SubjectActivity.IMPORTANT)
-                )
-            }
-            addAction(this, "Attendance") {
-                startActivity(Intent(this@MainActivity, AttendanceActivity::class.java))
-            }
-            addAction(this, "Settings") {
-                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
-            }
+        drawer = findViewById(R.id.drawer)
+        findViewById<RecyclerView>(R.id.drawer_list).apply {
+            adapter = drawerAdapter
+            padForSystemBars()
         }
-        findViewById<View>(R.id.unit_scroll).visibility = View.VISIBLE
+        findViewById<MaterialToolbar>(R.id.toolbar).apply {
+            title = ""
+            setNavigationIcon(R.drawable.ic_menu)
+            setNavigationOnClickListener { drawer.openDrawer(GravityCompat.START) }
+        }
+        closeDrawerOnBack()
+
         findViewById<RecyclerView>(R.id.list).adapter = adapter
         search = findViewById(R.id.search)
         search.hint = "Search subjects"
@@ -63,43 +62,103 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addAction(toolbar: MaterialToolbar, label: String, action: () -> Unit) {
-        toolbar.menu.add(label).setOnMenuItemClickListener {
-            action()
-            true
+    private fun closeDrawerOnBack() {
+        val back = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = drawer.closeDrawers()
         }
+        onBackPressedDispatcher.addCallback(this, back)
+        drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) {
+                back.isEnabled = true
+            }
+
+            override fun onDrawerClosed(drawerView: View) {
+                back.isEnabled = false
+            }
+        })
     }
 
     override fun onResume() {
         super.onResume()
+        drawer.closeDrawers()
         changed()
-        scrollToSemester()
     }
 
     private fun changed() {
         refresh()
+        buildDrawer()
         Shortcuts.publish(this)
+        AttendanceWidget.refresh(this)
     }
 
-    private fun scrollToSemester() {
-        val scroll = findViewById<HorizontalScrollView>(R.id.unit_scroll)
-        scroll.post {
-            val chips = findViewById<ChipGroup>(R.id.unit_chips)
-            for (i in 0 until chips.childCount) {
-                val chip = chips.getChildAt(i) as Chip
-                if (chip.isChecked) scroll.smoothScrollTo(chip.left, 0)
+    private fun buildDrawer() {
+        val rows = mutableListOf<Row>()
+        drawerActions.clear()
+        fun add(row: Row, action: () -> Unit) {
+            rows.add(row)
+            drawerActions.add(action)
+        }
+        fun link(title: String, section: String? = null) = Row(
+            title, "", "", trailing = Trailing.CHEVRON, grouped = true, section = section
+        )
+        fun go(target: Class<*>) = startActivity(Intent(this, target))
+
+        val current = Semester.current(this)
+        add(Row("Semester $current", "", "", trailing = Trailing.TEXT, grouped = true,
+            section = "Semester", label = if (semestersOpen) "▲" else "▼")) {
+            semestersOpen = !semestersOpen
+            buildDrawer()
+        }
+        if (semestersOpen) {
+            semesters.forEachIndexed { index, name ->
+                val trailing = if (index + 1 == current) Trailing.CHECK else Trailing.NONE
+                add(Row("     $name", "", "", trailing = trailing, grouped = true)) {
+                    Semester.set(this, index + 1)
+                    semestersOpen = false
+                    category = "All"
+                    drawer.closeDrawers()
+                    changed()
+                }
             }
         }
+        add(link("Tasks", "Study")) { go(TasksActivity::class.java) }
+        add(link("Attendance")) { go(AttendanceActivity::class.java) }
+        add(link("Important")) {
+            startActivity(
+                Intent(this, SubjectActivity::class.java).putExtra("id", SubjectActivity.IMPORTANT)
+            )
+        }
+        add(link("Move data here", "Data")) { moveData() }
+        add(link("Settings")) { go(SettingsActivity::class.java) }
+        drawerAdapter.submit(rows)
+    }
+
+    /** Brings every subject and task of another semester into the current one. */
+    private fun moveData() {
+        val current = Semester.current(this)
+        val others = (1..Semester.COUNT).filter { it != current }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Move into Sem $current from")
+            .setItems(others.map { "Sem $it" }.toTypedArray()) { _, which ->
+                val from = others[which]
+                MaterialAlertDialogBuilder(this)
+                    .setMessage("Move all subjects and tasks from Sem $from to Sem $current?")
+                    .setPositiveButton("Move") { _, _ ->
+                        val subjects = db.moveSemester(from, current)
+                        val taskDb = TaskDb.get(this)
+                        val tasks = taskDb.everything().filter { it.sem == from }
+                        tasks.forEach { taskDb.save(it.copy(sem = current)) }
+                        toast("Moved $subjects subject(s) and ${tasks.size} task(s)")
+                        drawer.closeDrawers()
+                        changed()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            .show()
     }
 
     private fun refresh() {
-        val sem = Semester.current(this)
-        findViewById<ChipGroup>(R.id.unit_chips).show(semesters, "Sem $sem") {
-            Semester.set(this, semesters.indexOf(it) + 1)
-            category = "All"
-            changed()
-        }
-
         val all = db.subjects()
         val categories = listOf("All") + all.map { it.category }.distinct().sorted()
         if (category !in categories) category = "All"

@@ -28,8 +28,11 @@ data class Item(
     val mime: String, val unit: String, val fav: Boolean
 )
 
+/** One attendance entry. */
+data class Mark(val id: Long, val time: Long, val present: Boolean)
+
 class Db private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, "vault.db", null, 4) {
+    SQLiteOpenHelper(context, "vault.db", null, 5) {
 
     companion object {
         private const val ITEM_COLUMNS = "SELECT id, title, type, value, mime, unit, fav FROM items"
@@ -46,9 +49,10 @@ class Db private constructor(private val context: Context) :
             "CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, subject_id INTEGER NOT NULL, " +
                     "title TEXT NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL, mime TEXT NOT NULL)"
         )
-        onUpgrade(db, 1, 4)
+        onUpgrade(db, 1, 5)
     }
 
+    // Each step runs once, in order, inside one transaction
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE subjects ADD COLUMN category TEXT NOT NULL DEFAULT 'General'")
@@ -62,6 +66,12 @@ class Db private constructor(private val context: Context) :
         }
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE subjects ADD COLUMN sem INTEGER NOT NULL DEFAULT 1")
+        }
+        if (oldVersion < 5) {
+            db.execSQL(
+                "CREATE TABLE attendance_log(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                        "subject_id INTEGER NOT NULL, time INTEGER NOT NULL, present INTEGER NOT NULL)"
+            )
         }
     }
 
@@ -87,7 +97,6 @@ class Db private constructor(private val context: Context) :
         }
     }
 
-    /** Subjects of every semester. */
     fun allSubjects(): List<Subject> = query(
         "SELECT s.id, s.name, s.category, COUNT(i.id), s.opened, s.attended, s.held, s.sem " +
                 "FROM subjects s LEFT JOIN items i ON i.subject_id = s.id " +
@@ -99,7 +108,6 @@ class Db private constructor(private val context: Context) :
         )
     }
 
-    /** Subjects of the selected semester. */
     fun subjects(): List<Subject> {
         val sem = Semester.current(context)
         return allSubjects().filter { it.sem == sem }
@@ -127,6 +135,10 @@ class Db private constructor(private val context: Context) :
     fun moveSubject(id: Long, sem: Int) =
         updateRow("subjects", id, ContentValues().apply { put("sem", sem) })
 
+    fun moveSemester(from: Int, to: Int): Int = writableDatabase.update(
+        "subjects", ContentValues().apply { put("sem", to) }, "sem=?", arrayOf("$from")
+    )
+
     fun touchSubject(id: Long) = updateRow("subjects", id, ContentValues().apply {
         put("opened", System.currentTimeMillis())
     })
@@ -137,8 +149,41 @@ class Db private constructor(private val context: Context) :
             put("held", held)
         })
 
+    fun log(subjectId: Long): List<Mark> = query(
+        "SELECT id, time, present FROM attendance_log WHERE subject_id=? ORDER BY time DESC, id DESC",
+        "$subjectId"
+    ) { Mark(it.getLong(0), it.getLong(1), it.getInt(2) == 1) }
+
+    fun addLog(subjectId: Long, time: Long, present: Boolean) {
+        writableDatabase.insert("attendance_log", null, ContentValues().apply {
+            put("subject_id", subjectId)
+            put("time", time)
+            put("present", if (present) 1 else 0)
+        })
+    }
+
+    fun mark(subjectId: Long, present: Boolean) = transaction {
+        addLog(subjectId, System.currentTimeMillis(), present)
+        writableDatabase.execSQL(
+            "UPDATE subjects SET held = held + 1, attended = attended + ? WHERE id = ?",
+            arrayOf<Any>(if (present) 1 else 0, subjectId)
+        )
+    }
+
+    fun undoMark(subjectId: Long, mark: Mark) = transaction {
+        val removed = writableDatabase.delete("attendance_log", "id=?", arrayOf("${mark.id}"))
+        if (removed > 0) {
+            writableDatabase.execSQL(
+                "UPDATE subjects SET held = MAX(held - 1, 0), attended = MAX(attended - ?, 0) " +
+                        "WHERE id = ?",
+                arrayOf<Any>(if (mark.present) 1 else 0, subjectId)
+            )
+        }
+    }
+
     fun deleteSubject(id: Long) {
         items(id).forEach { deleteItem(it) }
+        writableDatabase.delete("attendance_log", "subject_id=?", arrayOf("$id"))
         writableDatabase.delete("subjects", "id=?", arrayOf("$id"))
     }
 
