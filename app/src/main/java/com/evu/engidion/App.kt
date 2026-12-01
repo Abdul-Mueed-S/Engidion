@@ -3,19 +3,16 @@ package com.evu.engidion
 import android.app.Activity
 import android.app.Application
 import android.content.res.Resources
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
-import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.widget.EditText
 import androidx.core.graphics.ColorUtils
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 
 /** Applies the chosen theme and the shared header style to every screen. */
 class App : Application() {
@@ -54,29 +51,25 @@ class App : Application() {
     }
 
     private fun decorate(activity: Activity) {
-        val root = activity.findViewById<View>(R.id.root) ?: return
         val toolbar = activity.findViewById<MaterialToolbar>(R.id.toolbar) ?: return
 
-        // Accent-coloured status bar
-        val accent = MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, 0)
+        // The status bar blends into the screen background
         val background = MaterialColors.getColor(activity, android.R.attr.colorBackground, 0)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
-            )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            view.background = LayerDrawable(
-                arrayOf(ColorDrawable(background), ColorDrawable(accent))
-            ).apply {
-                setLayerGravity(1, Gravity.TOP)
-                setLayerHeight(1, bars.top)
-            }
-            insets
-        }
-        ViewCompat.requestApplyInsets(root)
+        val light = ColorUtils.calculateLuminance(background) > 0.5
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
-            isAppearanceLightStatusBars = ColorUtils.calculateLuminance(accent) > 0.4
-            isAppearanceLightNavigationBars = ColorUtils.calculateLuminance(background) > 0.5
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+
+        // Plus sign on the add button, hidden while it shows a selection
+        if (activity is MainActivity || activity is SubjectActivity || activity is TasksActivity) {
+            val fab = activity.findViewById<ExtendedFloatingActionButton>(R.id.fab)
+            fun updateIcon() {
+                if (fab.text.contains("selected")) fab.icon = null
+                else fab.setIconResource(R.drawable.ic_plus)
+            }
+            updateIcon()
+            fab.doAfterTextChanged { updateIcon() }
         }
 
         if (activity !is MainActivity) {

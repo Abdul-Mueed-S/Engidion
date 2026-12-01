@@ -11,6 +11,8 @@ class ColorRole(val key: String, val label: String, val choices: List<ColorChoic
 
 object AppPrefs {
     val THEMES = linkedMapOf(
+        "Clay" to AppTheme(R.style.App_Clay, "#CC8466", false),
+        "Clay Light" to AppTheme(R.style.App_ClayLight, "#B5613F", true),
         "Default (Purple)" to AppTheme(R.style.App_Purple, "#B085F5", false),
         "Light" to AppTheme(R.style.App_Light, "#7C4DFF", true),
         "Light Ocean" to AppTheme(R.style.App_LightOcean, "#0288D1", true),
@@ -33,7 +35,7 @@ object AppPrefs {
 
     // Later overlays win
     val ROLES = listOf(
-        ColorRole("accent", "Accent (status bar, selection)", vivid(
+        ColorRole("accent", "Accent (selection, highlights)", vivid(
             R.style.Ovr_Accent_Blue, R.style.Ovr_Accent_Purple, R.style.Ovr_Accent_Teal,
             R.style.Ovr_Accent_Green, R.style.Ovr_Accent_Amber, R.style.Ovr_Accent_Red
         )),
@@ -91,7 +93,7 @@ object AppPrefs {
 
     /** The theme chosen for light or dark mode when following the system. */
     fun autoChoice(c: Context, light: Boolean): String {
-        val default = if (light) "Light" else "Monochrome"
+        val default = if (light) "Clay Light" else "Clay"
         val name = get(c, if (light) "light" else "dark", default)
         return if (name in THEMES) name else default
     }
@@ -102,8 +104,8 @@ object AppPrefs {
                     Configuration.UI_MODE_NIGHT_YES
             return autoChoice(c, !night)
         }
-        val name = get(c, "theme", "Monochrome")
-        return if (name in THEMES) name else "Monochrome"
+        val name = get(c, "theme", "Clay")
+        return if (name in THEMES) name else "Clay"
     }
 
     fun reset(c: Context) {

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#B0B0B0</color>
-    <color name="on_primary">#000000</color>
-    <color name="container">#3A3A3A</color>
-    <color name="on_container">#E0E0E0</color>
-    <color name="background">#1D1D1D</color>
-    <color name="surface">#2A2A2A</color>
-    <color name="text">#D4D4D4</color>
-    <color name="text_muted">#8F8F8F</color>
-    <color name="outline">#484848</color>
+    <color name="primary">#CC8466</color>
+    <color name="on_primary">#1F1E1D</color>
+    <color name="container">#46362E</color>
+    <color name="on_container">#F3D9CD</color>
+    <color name="background">#252523</color>
+    <color name="surface">#2F2F2C</color>
+    <color name="text">#ECEAE2</color>
+    <color name="text_muted">#A5A298</color>
+    <color name="outline">#44433E</color>
 </resources>

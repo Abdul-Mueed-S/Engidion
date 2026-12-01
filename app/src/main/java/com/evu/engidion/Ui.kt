@@ -1,8 +1,8 @@
 package com.evu.engidion
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -58,7 +58,7 @@ class RowAdapter(
     /** When true, holding a card is handled by drag and drop instead. */
     var draggable = false
 
-    /** What holding a card does, when it differs from the ⋮ button. */
+    /** What holding a card does, when it differs from the ⋯ button. */
     var onHold: ((Int) -> Unit)? = null
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
@@ -133,7 +133,6 @@ class RowAdapter(
         }
 
         holder.title.text = row.title
-        holder.title.setTypeface(null, if (row.grouped) Typeface.NORMAL else Typeface.BOLD)
         holder.subtitle.showIf(row.subtitle.isNotEmpty())
         holder.subtitle.text = row.subtitle
 
@@ -141,7 +140,7 @@ class RowAdapter(
         holder.toggle.isChecked = row.checked
         holder.trailing.showIf(row.trailing != Trailing.SWITCH && row.trailing != Trailing.NONE)
         holder.trailing.text = when (row.trailing) {
-            Trailing.MORE -> if (row.selected) "✓" else "⋮"
+            Trailing.MORE -> if (row.selected) "✓" else "⋯"
             Trailing.CHEVRON -> "›"
             Trailing.CHECK -> "✓"
             Trailing.TEXT -> row.label
@@ -278,9 +277,11 @@ fun Context.confirm(message: String, onYes: () -> Unit) {
         .setPositiveButton("Delete") { _, _ -> onYes() }
         .setNegativeButton("Cancel", null)
         .show()
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(
-        MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError, Color.RED)
-    )
+    val error = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError, Color.RED)
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+        backgroundTintList = ColorStateList.valueOf(error)
+        setTextColor(if (ColorUtils.calculateLuminance(error) > 0.4) Color.BLACK else Color.WHITE)
+    }
 }
 
 fun Context.toast(message: String) =

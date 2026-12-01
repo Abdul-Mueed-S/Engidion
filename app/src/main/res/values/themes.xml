@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Engidion" parent="App.Monochrome" />
+    <style name="Theme.Engidion" parent="App.Clay" />
 
     <style name="Theme.Engidion.Share">
         <item name="android:windowIsTranslucent">true</item>
@@ -19,8 +19,13 @@
         <item name="appOnButtonColor">?attr/colorOnPrimary</item>
         <item name="appBadgeColor">?attr/colorPrimaryContainer</item>
         <item name="appOnBadgeColor">?attr/colorOnPrimaryContainer</item>
-        <item name="appCorner">18dp</item>
-        <item name="appRowPadding">16dp</item>
+        <item name="appCorner">16dp</item>
+        <item name="appRowPadding">14dp</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Engidion.Dialog</item>
+        <item name="editTextStyle">@style/Widget.Engidion.EditText</item>
+        <item name="android:editTextStyle">@style/Widget.Engidion.EditText</item>
+        <item name="autoCompleteTextViewStyle">@style/Widget.Engidion.AutoComplete</item>
+        <item name="android:autoCompleteTextViewStyle">@style/Widget.Engidion.AutoComplete</item>
     </style>
 
     <style name="Base.Light" parent="Theme.Material3.Light.NoActionBar">
@@ -35,8 +40,50 @@
         <item name="appOnButtonColor">?attr/colorOnPrimary</item>
         <item name="appBadgeColor">?attr/colorPrimaryContainer</item>
         <item name="appOnBadgeColor">?attr/colorOnPrimaryContainer</item>
-        <item name="appCorner">18dp</item>
-        <item name="appRowPadding">16dp</item>
+        <item name="appCorner">16dp</item>
+        <item name="appRowPadding">14dp</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Engidion.Dialog</item>
+        <item name="editTextStyle">@style/Widget.Engidion.EditText</item>
+        <item name="android:editTextStyle">@style/Widget.Engidion.EditText</item>
+        <item name="autoCompleteTextViewStyle">@style/Widget.Engidion.AutoComplete</item>
+        <item name="android:autoCompleteTextViewStyle">@style/Widget.Engidion.AutoComplete</item>
+    </style>
+
+    <!-- Warm neutral themes -->
+    <style name="App.Clay" parent="Base.Dark">
+        <item name="colorPrimary">#CC8466</item>
+        <item name="colorOnPrimary">#1F1E1D</item>
+        <item name="colorPrimaryContainer">#46362E</item>
+        <item name="colorOnPrimaryContainer">#F3D9CD</item>
+        <item name="android:colorBackground">#252523</item>
+        <item name="colorSurface">#252523</item>
+        <item name="colorSurfaceContainer">#2F2F2C</item>
+        <item name="colorSurfaceContainerHigh">#333330</item>
+        <item name="colorSurfaceContainerHighest">#3C3B37</item>
+        <item name="colorOnSurface">#ECEAE2</item>
+        <item name="colorOnSurfaceVariant">#A5A298</item>
+        <item name="colorOutline">#6B6961</item>
+        <item name="colorOutlineVariant">#44433E</item>
+        <item name="appBadgeColor">#3C3B37</item>
+        <item name="appOnBadgeColor">#ECEAE2</item>
+    </style>
+
+    <style name="App.ClayLight" parent="Base.Light">
+        <item name="colorPrimary">#B5613F</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#F3E1D8</item>
+        <item name="colorOnPrimaryContainer">#4A2314</item>
+        <item name="android:colorBackground">#F8F6F0</item>
+        <item name="colorSurface">#F8F6F0</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#FFFFFF</item>
+        <item name="colorSurfaceContainerHighest">#EDE9DF</item>
+        <item name="colorOnSurface">#2B2A27</item>
+        <item name="colorOnSurfaceVariant">#74716A</item>
+        <item name="colorOutline">#B9B5A9</item>
+        <item name="colorOutlineVariant">#E3DFD3</item>
+        <item name="appBadgeColor">#EDE9DF</item>
+        <item name="appOnBadgeColor">#2B2A27</item>
     </style>
 
     <style name="App.Purple" parent="Base.Dark">
@@ -111,5 +158,48 @@
         <item name="colorOnPrimary">#000000</item>
         <item name="colorPrimaryContainer">#3A3A3A</item>
         <item name="colorOnPrimaryContainer">#E0E0E0</item>
+    </style>
+
+    <!-- Serif headings -->
+    <style name="TextAppearance.Engidion.Title" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:fontFamily">serif</item>
+        <item name="fontFamily">serif</item>
+        <item name="android:textSize">22sp</item>
+    </style>
+
+    <!-- Dialogs: large corners, serif title, filled main button -->
+    <style name="ThemeOverlay.Engidion.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="alertDialogStyle">@style/MaterialAlertDialog.Engidion</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/MaterialAlertDialog.Engidion.Title</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.Material3.Button</item>
+    </style>
+
+    <style name="MaterialAlertDialog.Engidion" parent="MaterialAlertDialog.Material3">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.Engidion.Dialog</item>
+    </style>
+
+    <style name="ShapeAppearanceOverlay.Engidion.Dialog" parent="">
+        <item name="cornerSize">22dp</item>
+    </style>
+
+    <style name="MaterialAlertDialog.Engidion.Title" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textAppearance">@style/TextAppearance.Engidion.Title</item>
+    </style>
+
+    <!-- Outlined text fields -->
+    <style name="Widget.Engidion.EditText" parent="Widget.AppCompat.EditText">
+        <item name="android:background">@drawable/bg_field</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">16dp</item>
+        <item name="android:paddingBottom">16dp</item>
+    </style>
+
+    <style name="Widget.Engidion.AutoComplete" parent="Widget.AppCompat.AutoCompleteTextView">
+        <item name="android:background">@drawable/bg_field</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">16dp</item>
+        <item name="android:paddingBottom">16dp</item>
     </style>
 </resources>

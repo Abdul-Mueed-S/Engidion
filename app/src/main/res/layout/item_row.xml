@@ -8,14 +8,11 @@
         android:id="@+id/section"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:letterSpacing="0.12"
         android:paddingHorizontal="22dp"
         android:paddingTop="20dp"
         android:paddingBottom="10dp"
-        android:textAllCaps="true"
         android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:textSize="13sp" />
 
     <LinearLayout
         android:id="@+id/card"
@@ -35,8 +32,8 @@
 
             <FrameLayout
                 android:id="@+id/leading"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_marginEnd="14dp">
 
                 <TextView
@@ -46,8 +43,7 @@
                     android:background="@drawable/bg_badge"
                     android:gravity="center"
                     android:textColor="?attr/appOnBadgeColor"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:textSize="12sp" />
 
                 <ImageView
                     android:id="@+id/thumb"
@@ -76,7 +72,7 @@
                     android:ellipsize="end"
                     android:maxLines="2"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="17sp" />
+                    android:textSize="16sp" />
 
                 <TextView
                     android:id="@+id/subtitle"
@@ -86,7 +82,7 @@
                     android:maxLines="2"
                     android:paddingTop="4dp"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="14sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <TextView
