@@ -3,6 +3,7 @@ package com.evu.engidion
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
@@ -18,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -40,7 +42,10 @@ data class Row(
     val dot: Int? = null,
     val grouped: Boolean = false,
     val section: String? = null,
-    val label: String = ""
+    val label: String = "",
+    val id: Long = 0L,
+    val important: Boolean = false,
+    val selected: Boolean = false
 )
 
 class RowAdapter(
@@ -48,7 +53,13 @@ class RowAdapter(
     private val onLongClick: (Int) -> Unit
 ) : RecyclerView.Adapter<RowAdapter.Holder>() {
 
-    private var rows: List<Row> = emptyList()
+    private var rows = mutableListOf<Row>()
+
+    /** When true, holding a card is handled by drag and drop instead. */
+    var draggable = false
+
+    /** What holding a card does, when it differs from the ⋮ button. */
+    var onHold: ((Int) -> Unit)? = null
 
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val section: TextView = view.findViewById(R.id.section)
@@ -65,8 +76,16 @@ class RowAdapter(
     }
 
     fun submit(newRows: List<Row>) {
-        rows = newRows
+        rows = newRows.toMutableList()
         notifyDataSetChanged()
+    }
+
+    fun ids(): List<Long> = rows.map { it.id }
+
+    fun move(from: Int, to: Int) {
+        if (from !in rows.indices || to !in rows.indices) return
+        rows.add(to, rows.removeAt(from))
+        notifyItemMoved(from, to)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(
@@ -87,14 +106,13 @@ class RowAdapter(
         val next = rows.getOrNull(position + 1)
         val first = row.section != null || rows.getOrNull(position - 1)?.grouped != true
         val last = next == null || next.section != null || !next.grouped
-        holder.card.setBackgroundResource(
-            when {
-                !row.grouped || (first && last) -> R.drawable.bg_rounded
-                first -> R.drawable.bg_group_top
-                last -> R.drawable.bg_group_bottom
-                else -> R.drawable.bg_group_middle
-            }
-        )
+        val corners = when {
+            !row.grouped || (first && last) -> R.drawable.bg_rounded
+            first -> R.drawable.bg_group_top
+            last -> R.drawable.bg_group_bottom
+            else -> R.drawable.bg_group_middle
+        }
+        holder.card.background = outlined(holder.card, corners, row)
         val gap = if (row.grouped) 0 else (5 * holder.card.resources.displayMetrics.density).toInt()
         (holder.card.layoutParams as ViewGroup.MarginLayoutParams).apply {
             topMargin = gap
@@ -123,7 +141,7 @@ class RowAdapter(
         holder.toggle.isChecked = row.checked
         holder.trailing.showIf(row.trailing != Trailing.SWITCH && row.trailing != Trailing.NONE)
         holder.trailing.text = when (row.trailing) {
-            Trailing.MORE -> "⋮"
+            Trailing.MORE -> if (row.selected) "✓" else "⋮"
             Trailing.CHEVRON -> "›"
             Trailing.CHECK -> "✓"
             Trailing.TEXT -> row.label
@@ -138,20 +156,57 @@ class RowAdapter(
         }
 
         holder.card.setOnClickListener { onClick(holder.bindingAdapterPosition) }
-        holder.card.setOnLongClickListener {
-            onLongClick(holder.bindingAdapterPosition)
-            true
+        if (draggable) {
+            // Consumed so that releasing a held card does not also count as a tap
+            holder.card.setOnLongClickListener { true }
+        } else {
+            holder.card.setOnLongClickListener {
+                (onHold ?: onLongClick)(holder.bindingAdapterPosition)
+                true
+            }
         }
+    }
+
+    /** Important cards get a darker accent border, selected cards a bright one and a tint. */
+    private fun outlined(card: View, shape: Int, row: Row): Drawable {
+        val background = card.context.getDrawable(shape)!!.mutate()
+        if (background !is GradientDrawable || !(row.important || row.selected)) return background
+        val density = card.resources.displayMetrics.density
+        val accent = MaterialColors.getColor(card, androidx.appcompat.R.attr.colorPrimary)
+        if (row.selected) {
+            val surface = MaterialColors.getColor(
+                card, com.google.android.material.R.attr.colorSurfaceContainer
+            )
+            background.setColor(ColorUtils.blendARGB(surface, accent, 0.22f))
+            background.setStroke((3 * density).toInt(), accent)
+        } else {
+            background.setStroke(
+                (2 * density).toInt(), ColorUtils.blendARGB(accent, Color.BLACK, 0.25f)
+            )
+        }
+        return background
     }
 }
 
-fun ChipGroup.show(labels: List<String>, selected: String, onPick: (String) -> Unit) {
+fun ChipGroup.show(
+    labels: List<String>,
+    selected: String,
+    onHold: ((String) -> Unit)? = null,
+    onPick: (String) -> Unit
+) {
     removeAllViews()
     labels.forEach { label ->
         val chip = LayoutInflater.from(context).inflate(R.layout.chip_filter, this, false) as Chip
         chip.text = label
         chip.isChecked = label == selected
+        chip.tag = label
         chip.setOnClickListener { onPick(label) }
+        if (onHold != null && label != ALL_CHIP && label != NEW_CHIP) {
+            chip.setOnLongClickListener {
+                onHold(label)
+                true
+            }
+        }
         addView(chip)
     }
 }
@@ -190,10 +245,11 @@ fun Context.subjectDialog(
         setText(subject?.name ?: "")
         setSingleLine()
     }
-    val categories = (listOf("Core", "Lab", "Elective", "General") +
-            Db.get(this).subjects().map { it.category }).distinct()
+    // Only categories the user has made
+    val categories = Db.get(this).allSubjects().map { it.category }
+        .filter { it.isNotEmpty() }.distinct().sorted()
     val category = AutoCompleteTextView(this).apply {
-        hint = "Category (pick or type)"
+        hint = "Category (optional)"
         inputType = InputType.TYPE_CLASS_TEXT
         threshold = 0
         setText(subject?.category ?: "")
@@ -206,7 +262,10 @@ fun Context.subjectDialog(
         .setPositiveButton("Save") { _, _ ->
             val text = name.text.toString().trim()
             if (text.isEmpty()) onCancel()
-            else onSave(text, category.text.toString().trim().ifEmpty { "General" })
+            else onSave(
+                text,
+                category.text.toString().trim().takeIf { it != ALL_CHIP && it != NEW_CHIP }.orEmpty()
+            )
         }
         .setNegativeButton("Cancel") { _, _ -> onCancel() }
         .setOnCancelListener { onCancel() }

@@ -2,10 +2,10 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
+    android:background="@android:color/transparent"
     android:gravity="center"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="4dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -14,12 +14,15 @@
 
         <TextView
             android:id="@+id/att_prev"
-            android:layout_width="36dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="36dp"
             android:gravity="center"
+            android:shadowColor="#CC000000"
+            android:shadowDy="1"
+            android:shadowRadius="6"
             android:text="‹"
-            android:textColor="@color/text"
-            android:textSize="22sp" />
+            android:textColor="#FFFFFF"
+            android:textSize="24sp" />
 
         <TextView
             android:id="@+id/att_name"
@@ -29,18 +32,24 @@
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:textColor="@color/text"
-            android:textSize="15sp"
+            android:shadowColor="#CC000000"
+            android:shadowDy="1"
+            android:shadowRadius="6"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/att_next"
-            android:layout_width="36dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="36dp"
             android:gravity="center"
+            android:shadowColor="#CC000000"
+            android:shadowDy="1"
+            android:shadowRadius="6"
             android:text="›"
-            android:textColor="@color/text"
-            android:textSize="22sp" />
+            android:textColor="#FFFFFF"
+            android:textSize="24sp" />
     </LinearLayout>
 
     <TextView
@@ -48,14 +57,17 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:maxLines="1"
-        android:textColor="@color/text_muted"
+        android:shadowColor="#CC000000"
+        android:shadowDy="1"
+        android:shadowRadius="6"
+        android:textColor="#E6FFFFFF"
         android:textSize="12sp" />
 
     <LinearLayout
         android:id="@+id/att_buttons"
         android:layout_width="match_parent"
         android:layout_height="40dp"
-        android:layout_marginTop="6dp">
+        android:layout_marginTop="8dp">
 
         <TextView
             android:id="@+id/att_present"
@@ -65,6 +77,9 @@
             android:layout_weight="1"
             android:background="@drawable/widget_btn_present"
             android:gravity="center"
+            android:shadowColor="#CC000000"
+            android:shadowDy="1"
+            android:shadowRadius="4"
             android:text="✓ Present"
             android:textColor="#FFFFFF" />
 
@@ -76,6 +91,9 @@
             android:layout_weight="1"
             android:background="@drawable/widget_btn_absent"
             android:gravity="center"
+            android:shadowColor="#CC000000"
+            android:shadowDy="1"
+            android:shadowRadius="4"
             android:text="✗ Absent"
             android:textColor="#FFFFFF" />
     </LinearLayout>
@@ -84,7 +102,10 @@
         android:id="@+id/att_undo"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:paddingTop="6dp"
-        android:textColor="@color/primary"
+        android:paddingTop="8dp"
+        android:shadowColor="#CC000000"
+        android:shadowDy="1"
+        android:shadowRadius="6"
+        android:textColor="#FFFFFF"
         android:textSize="12sp" />
 </LinearLayout>

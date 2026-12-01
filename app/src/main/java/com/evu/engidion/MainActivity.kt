@@ -3,26 +3,31 @@ package com.evu.engidion
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.Toolbar
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ListActivity() {
 
     private val db by lazy { Db.get(this) }
     private val adapter = RowAdapter(::open, ::options)
     private var shown: List<Subject> = emptyList()
-    private var category = "All"
+    private var category = ALL_CHIP
     private lateinit var search: EditText
     private lateinit var drawer: DrawerLayout
+    private lateinit var cards: CardController
+
+    private val sorts = listOf(
+        "Name A–Z", "Name Z–A", "Recently opened", "Newest", "Most items", Sorting.MANUAL
+    )
 
     private val drawerActions = mutableListOf<() -> Unit>()
     private val drawerAdapter = RowAdapter({ drawerActions.getOrNull(it)?.invoke() }) {}
@@ -40,25 +45,53 @@ class MainActivity : AppCompatActivity() {
             adapter = drawerAdapter
             padForSystemBars()
         }
-        findViewById<MaterialToolbar>(R.id.toolbar).apply {
-            title = ""
-            setNavigationIcon(R.drawable.ic_menu)
-            setNavigationOnClickListener { drawer.openDrawer(GravityCompat.START) }
-        }
+        setupHeader()
         closeDrawerOnBack()
 
         findViewById<RecyclerView>(R.id.list).adapter = adapter
         search = findViewById(R.id.search)
         search.hint = "Search subjects"
         search.onTextChanged { refresh() }
-        findViewById<ExtendedFloatingActionButton>(R.id.fab).apply {
-            text = "New subject"
-            setOnClickListener {
-                subjectDialog(null) { name, cat ->
-                    db.addSubject(name, cat)
-                    changed()
-                }
+
+        cards = CardController(this, adapter, ::refresh, "New subject", ::newSubject, ::actions)
+        cards.enableDrag(
+            "subjects", "order_subjects",
+            allIds = { sorted(db.subjects()).map { it.id } },
+            chips = { findViewById(R.id.chips) },
+            onDrop = { ids, chip ->
+                if (chip == NEW_CHIP) newCategory { setCategory(ids, it) } else setCategory(ids, chip)
             }
+        )
+        addSortButton("subjects", sorts, ::refresh)
+    }
+
+    /** One row: menu button, category chips, then the sort and search icons. */
+    private fun setupHeader() {
+        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        toolbar.title = ""
+        toolbar.setNavigationIcon(R.drawable.ic_menu)
+        toolbar.setNavigationOnClickListener { drawer.openDrawer(GravityCompat.START) }
+        toolbar.setContentInsetsRelative(0, 0)
+        toolbar.contentInsetStartWithNavigation = 0
+        toolbar.layoutParams = toolbar.layoutParams.apply {
+            height = (64 * resources.displayMetrics.density).toInt()
+        }
+
+        val scroll = findViewById<View>(R.id.chip_scroll)
+        (scroll.parent as ViewGroup).removeView(scroll)
+        toolbar.addView(
+            scroll,
+            Toolbar.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        findViewById<View>(R.id.chips).setPadding(0, 0, 0, 0)
+    }
+
+    private fun newSubject() {
+        subjectDialog(null) { name, cat ->
+            db.addSubject(name, cat)
+            changed()
         }
     }
 
@@ -115,7 +148,8 @@ class MainActivity : AppCompatActivity() {
                 add(Row("     $name", "", "", trailing = trailing, grouped = true)) {
                     Semester.set(this, index + 1)
                     semestersOpen = false
-                    category = "All"
+                    category = ALL_CHIP
+                    cards.selected.clear()
                     drawer.closeDrawers()
                     changed()
                 }
@@ -158,34 +192,97 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun sorted(list: List<Subject>) = when (Sorting.choice(this, "subjects", sorts)) {
+        "Name Z–A" -> list.reversed()
+        "Recently opened" -> list.sortedByDescending { it.opened }
+        "Newest" -> list.sortedByDescending { it.id }
+        "Most items" -> list.sortedByDescending { it.count }
+        Sorting.MANUAL -> Sorting.manual(this, "order_subjects", list) { it.id }
+        else -> list
+    }
+
+    private fun categories() = db.subjects().map { it.category }
+        .filter { it.isNotEmpty() }.distinct().sorted()
+
     private fun refresh() {
-        val all = db.subjects()
-        val categories = listOf("All") + all.map { it.category }.distinct().sorted()
-        if (category !in categories) category = "All"
-        findViewById<ChipGroup>(R.id.chips).show(categories, category) {
-            category = it
-            refresh()
+        val all = sorted(db.subjects())
+        val categories = categories()
+        if (category != ALL_CHIP && category !in categories) category = ALL_CHIP
+        findViewById<ChipGroup>(R.id.chips).show(
+            listOf(ALL_CHIP) + categories + NEW_CHIP, category,
+            onHold = { old -> editCategory(old) { renameCategory(old, it) } }
+        ) {
+            if (it != NEW_CHIP) {
+                category = it
+                refresh()
+            } else if (cards.selecting) {
+                val ids = cards.selected.toSet()
+                newCategory { name -> setCategory(ids, name) }
+            } else {
+                toast("Drag a subject onto + to make a category")
+                refresh()
+            }
         }
         val query = search.text.toString().trim()
         shown = all.filter {
-            (category == "All" || it.category == category) && it.name.contains(query, ignoreCase = true)
+            (category == ALL_CHIP || it.category == category) &&
+                    it.name.contains(query, ignoreCase = true)
         }
         adapter.submit(shown.map {
             val initials = it.name.split(" ").filter { word -> word.isNotBlank() }
                 .take(2).joinToString("") { word -> word.take(1).uppercase() }
-            Row(it.name, "${it.category}  ·  ${it.count} item(s)", initials)
+            val details = listOf(it.category, "${it.count} item(s)")
+                .filter { text -> text.isNotEmpty() }.joinToString("  ·  ")
+            Row(it.name, details, initials, id = it.id, selected = it.id in cards.selected)
         })
+        cards.sync()
         findViewById<View>(R.id.empty).visibility =
             if (shown.isEmpty()) View.VISIBLE else View.GONE
     }
 
+    private fun setCategory(ids: Set<Long>, name: String) {
+        db.subjects().filter { it.id in ids }.forEach { db.updateSubject(it.id, it.name, name) }
+        cards.selected.clear()
+        changed()
+    }
+
+    private fun renameCategory(old: String, new: String) {
+        if (category == old) category = new.ifEmpty { ALL_CHIP }
+        setCategory(db.subjects().filter { it.category == old }.map { it.id }.toSet(), new)
+    }
+
+    private fun actions(ids: Set<Long>): List<Pair<String, () -> Unit>> = listOf(
+        "Move to category" to { pickCategory(categories()) { setCategory(ids, it) } },
+        "Move to semester" to { move("${ids.size} subject(s)", ids) },
+        "Delete" to {
+            confirm("Delete ${ids.size} subject(s) and everything in them?") { delete(ids) }
+        }
+    )
+
+    private fun delete(ids: Set<Long>) {
+        ids.forEach {
+            db.deleteSubject(it)
+            Shortcuts.remove(this, it)
+        }
+        cards.selected.clear()
+        changed()
+    }
+
     private fun open(position: Int) {
         val subject = shown.getOrNull(position) ?: return
+        if (cards.selecting) {
+            cards.toggle(subject.id)
+            return
+        }
         startActivity(Intent(this, SubjectActivity::class.java).putExtra("id", subject.id))
     }
 
     private fun options(position: Int) {
         val subject = shown.getOrNull(position) ?: return
+        if (cards.selecting) {
+            cards.toggle(subject.id)
+            return
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle(subject.name)
             .setItems(arrayOf("Edit", "Move to semester", "Add to home screen", "Delete")) { _, which ->
@@ -194,23 +291,22 @@ class MainActivity : AppCompatActivity() {
                         db.updateSubject(subject.id, name, cat)
                         changed()
                     }
-                    1 -> move(subject)
+                    1 -> move("\"${subject.name}\"", setOf(subject.id))
                     2 -> Shortcuts.pin(this, subject)
                     3 -> confirm("Delete \"${subject.name}\" and everything in it?") {
-                        db.deleteSubject(subject.id)
-                        Shortcuts.remove(this, subject.id)
-                        changed()
+                        delete(setOf(subject.id))
                     }
                 }
             }
             .show()
     }
 
-    private fun move(subject: Subject) {
+    private fun move(what: String, ids: Set<Long>) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("Move \"${subject.name}\" to")
+            .setTitle("Move $what to")
             .setItems(semesters.toTypedArray()) { _, which ->
-                db.moveSubject(subject.id, which + 1)
+                ids.forEach { db.moveSubject(it, which + 1) }
+                cards.selected.clear()
                 changed()
             }
             .show()

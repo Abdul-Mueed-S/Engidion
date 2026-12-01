@@ -16,19 +16,20 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import java.util.Calendar
 
-class TasksActivity : AppCompatActivity() {
+class TasksActivity : ListActivity() {
 
     private val db by lazy { TaskDb.get(this) }
     private val adapter = RowAdapter(::options, ::options)
     private var shown: List<Task> = emptyList()
     private var filter = "Upcoming"
+    private lateinit var cards: CardController
+
+    private val sorts = listOf("Due date", "Title A–Z", "Newest", Sorting.MANUAL)
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -40,11 +41,14 @@ class TasksActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setupList("Tasks", adapter)
         findViewById<View>(R.id.chip_scroll).visibility = View.VISIBLE
-        findViewById<ExtendedFloatingActionButton>(R.id.fab).apply {
-            visibility = View.VISIBLE
-            text = "New task"
-            setOnClickListener { edit(null) }
-        }
+        cards = CardController(this, adapter, ::refresh, "New task", { edit(null) }, ::actions)
+        cards.enableDrag(
+            "tasks", "order_tasks",
+            allIds = { sorted(db.all()).map { it.id } },
+            chips = { findViewById(R.id.chips) },
+            onDrop = { ids, chip -> setDone(ids, chip == "Done") }
+        )
+        addSortButton("tasks", sorts, ::refresh)
         findViewById<MaterialToolbar>(R.id.toolbar).menu.add("Allow exact reminder times")
             .setOnMenuItemClickListener {
                 if (Reminders.canBeExact(this)) {
@@ -80,7 +84,7 @@ class TasksActivity : AppCompatActivity() {
             filter = it
             refresh()
         }
-        shown = db.all().filter { it.done == (filter == "Done") }.sortedBy { it.nextDue() }
+        shown = sorted(db.all()).filter { it.done == (filter == "Done") }
         val now = System.currentTimeMillis()
         adapter.submit(shown.map { task ->
             val due = task.nextDue()
@@ -94,32 +98,76 @@ class TasksActivity : AppCompatActivity() {
                 },
                 task.subject.ifEmpty { null }
             )
-            Row(task.title, details.joinToString(" · "), DateFormat.format("d\nMMM", due).toString())
+            Row(
+                task.title, details.joinToString(" · "), DateFormat.format("d\nMMM", due).toString(),
+                id = task.id, selected = task.id in cards.selected
+            )
         })
+        cards.sync()
         findViewById<View>(R.id.empty).visibility =
             if (shown.isEmpty()) View.VISIBLE else View.GONE
     }
 
+    private fun sorted(list: List<Task>) = when (Sorting.choice(this, "tasks", sorts)) {
+        "Title A–Z" -> list.sortedBy { it.title.lowercase() }
+        "Newest" -> list.sortedByDescending { it.id }
+        Sorting.MANUAL -> Sorting.manual(this, "order_tasks", list) { it.id }
+        else -> list.sortedBy { it.nextDue() }
+    }
+
+    private fun setDone(ids: Set<Long>, done: Boolean) {
+        db.all().filter { it.id in ids }.forEach {
+            val updated = it.copy(done = done)
+            db.save(updated)
+            Reminders.cancel(this, it.id)
+            Reminders.schedule(this, updated)
+        }
+        cards.selected.clear()
+        changed()
+    }
+
+    private fun delete(ids: Set<Long>) {
+        ids.forEach {
+            Reminders.cancel(this, it)
+            db.delete(it)
+        }
+        cards.selected.clear()
+        changed()
+    }
+
+    private fun moveToSemester(ids: Set<Long>) {
+        val semesters = (1..Semester.COUNT).map { "Sem $it" }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Move to")
+            .setItems(semesters.toTypedArray()) { _, which ->
+                db.all().filter { it.id in ids }.forEach { db.save(it.copy(sem = which + 1)) }
+                cards.selected.clear()
+                changed()
+            }
+            .show()
+    }
+
+    private fun actions(ids: Set<Long>): List<Pair<String, () -> Unit>> = listOf(
+        "Mark done" to { setDone(ids, true) },
+        "Mark not done" to { setDone(ids, false) },
+        "Move to semester" to { moveToSemester(ids) },
+        "Delete" to { confirm("Delete ${ids.size} task(s)?") { delete(ids) } }
+    )
+
     private fun options(position: Int) {
         val task = shown.getOrNull(position) ?: return
+        if (cards.selecting) {
+            cards.toggle(task.id)
+            return
+        }
         val toggle = if (task.done) "Mark not done" else "Mark done"
         MaterialAlertDialogBuilder(this)
             .setTitle(task.title)
             .setItems(arrayOf(toggle, "Edit", "Delete")) { _, which ->
                 when (which) {
-                    0 -> {
-                        val updated = task.copy(done = !task.done)
-                        db.save(updated)
-                        Reminders.cancel(this, task.id)
-                        Reminders.schedule(this, updated)
-                        changed()
-                    }
+                    0 -> setDone(setOf(task.id), !task.done)
                     1 -> edit(task)
-                    2 -> confirm("Delete \"${task.title}\"?") {
-                        Reminders.cancel(this, task.id)
-                        db.delete(task.id)
-                        changed()
-                    }
+                    2 -> confirm("Delete \"${task.title}\"?") { delete(setOf(task.id)) }
                 }
             }
             .show()

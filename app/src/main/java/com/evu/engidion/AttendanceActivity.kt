@@ -5,7 +5,6 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
@@ -28,16 +27,26 @@ object Attendance {
     }
 }
 
-class AttendanceActivity : AppCompatActivity() {
+class AttendanceActivity : ListActivity() {
 
     private val db by lazy { Db.get(this) }
     private val adapter = RowAdapter(::details, ::more)
     private var shown: List<Subject> = emptyList()
+    private lateinit var cards: CardController
+
+    private val sorts = listOf("Name A–Z", "Lowest %", "Highest %", Sorting.MANUAL)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupList("Attendance", adapter)
+        cards = CardController(this, adapter, ::refresh, null, actions = ::actions)
+        // "My order" is shared with the home screen
+        cards.enableDrag(
+            "attendance", "order_subjects",
+            allIds = { sorted(db.subjects()).map { it.id } }
+        )
+        addSortButton("attendance", sorts, ::refresh)
         findViewById<MaterialToolbar>(R.id.toolbar).menu.add("Set target %")
             .setOnMenuItemClickListener {
                 setTarget()
@@ -59,13 +68,54 @@ class AttendanceActivity : AppCompatActivity() {
         val target = Attendance.target(this)
         findViewById<MaterialToolbar>(R.id.toolbar).subtitle =
             "Sem ${Semester.current(this)}  ·  Target $target%"
-        shown = db.subjects()
+        shown = sorted(db.subjects())
         adapter.submit(shown.map {
-            Row(it.name, Attendance.status(it, target), Attendance.percent(it))
+            Row(
+                it.name, Attendance.status(it, target), Attendance.percent(it),
+                id = it.id, selected = it.id in cards.selected
+            )
         })
+        cards.sync()
         findViewById<View>(R.id.empty).visibility =
             if (shown.isEmpty()) View.VISIBLE else View.GONE
     }
+
+    private fun sorted(list: List<Subject>): List<Subject> {
+        fun ratio(s: Subject, empty: Float) =
+            if (s.held == 0) empty else s.attended.toFloat() / s.held
+        return when (Sorting.choice(this, "attendance", sorts)) {
+            "Lowest %" -> list.sortedBy { ratio(it, 2f) }
+            "Highest %" -> list.sortedByDescending { ratio(it, -1f) }
+            Sorting.MANUAL -> Sorting.manual(this, "order_subjects", list) { it.id }
+            else -> list
+        }
+    }
+
+    private fun mark(ids: Set<Long>, present: Boolean) {
+        ids.forEach { db.mark(it, present) }
+        cards.selected.clear()
+        changed()
+    }
+
+    private fun delete(ids: Set<Long>) {
+        ids.forEach {
+            db.deleteSubject(it)
+            Shortcuts.remove(this, it)
+        }
+        Shortcuts.publish(this)
+        cards.selected.clear()
+        changed()
+    }
+
+    private fun actions(ids: Set<Long>): List<Pair<String, () -> Unit>> = listOf(
+        "Mark present" to { mark(ids, true) },
+        "Mark absent" to { mark(ids, false) },
+        "Delete subjects" to {
+            confirm("Delete ${ids.size} subject(s)? Their files and attendance are removed too.") {
+                delete(ids)
+            }
+        }
+    )
 
     private fun setTarget() {
         askText("Target %", "1 to 99", "${Attendance.target(this)}") { text ->
@@ -82,6 +132,10 @@ class AttendanceActivity : AppCompatActivity() {
 
     private fun details(position: Int) {
         val s = shown.getOrNull(position) ?: return
+        if (cards.selecting) {
+            cards.toggle(s.id)
+            return
+        }
         val history = db.log(s.id).joinToString("\n") {
             val result = if (it.present) "✓ Present" else "✗ Absent"
             "$result   ${formatWhen(it.time)}"
@@ -111,6 +165,10 @@ class AttendanceActivity : AppCompatActivity() {
 
     private fun more(position: Int) {
         val s = shown.getOrNull(position) ?: return
+        if (cards.selecting) {
+            cards.toggle(s.id)
+            return
+        }
         val choices = arrayOf("Undo last entry", "Edit counts", "Delete subject")
         MaterialAlertDialogBuilder(this)
             .setTitle(s.name)
@@ -127,10 +185,7 @@ class AttendanceActivity : AppCompatActivity() {
                     }
                     1 -> editCounts(s)
                     2 -> confirm("Delete \"${s.name}\"? Its files and attendance are removed too.") {
-                        db.deleteSubject(s.id)
-                        Shortcuts.remove(this, s.id)
-                        Shortcuts.publish(this)
-                        changed()
+                        delete(setOf(s.id))
                     }
                 }
             }
