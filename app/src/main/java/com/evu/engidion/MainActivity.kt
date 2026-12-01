@@ -26,7 +26,8 @@ class MainActivity : ListActivity() {
     private lateinit var cards: CardController
 
     private val sorts = listOf(
-        "Name A–Z", "Name Z–A", "Recently opened", "Newest", "Most items", Sorting.MANUAL
+        "Name A–Z", "Name Z–A", "Date created (ascending)", "Date created (descending)",
+        "Most items", Sorting.MANUAL
     )
 
     private val drawerActions = mutableListOf<() -> Unit>()
@@ -194,8 +195,9 @@ class MainActivity : ListActivity() {
 
     private fun sorted(list: List<Subject>) = when (Sorting.choice(this, "subjects", sorts)) {
         "Name Z–A" -> list.reversed()
-        "Recently opened" -> list.sortedByDescending { it.opened }
-        "Newest" -> list.sortedByDescending { it.id }
+        // Ids only ever increase, so they give the order of creation
+        "Date created (ascending)" -> list.sortedBy { it.id }
+        "Date created (descending)" -> list.sortedByDescending { it.id }
         "Most items" -> list.sortedByDescending { it.count }
         Sorting.MANUAL -> Sorting.manual(this, "order_subjects", list) { it.id }
         else -> list

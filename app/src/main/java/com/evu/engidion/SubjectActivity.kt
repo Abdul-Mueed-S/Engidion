@@ -42,7 +42,8 @@ class SubjectActivity : ListActivity() {
     private var semester = ALL_CHIP
 
     private val sorts = listOf(
-        "IMP first", "Newest", "Oldest", "Name A–Z", "Name Z–A", "Type", "Largest", Sorting.MANUAL
+        "IMP first", "Date created (ascending)", "Date created (descending)",
+        "Name A–Z", "Name Z–A", "Type", "Largest", Sorting.MANUAL
     )
 
     /** New items go into the category being viewed. */
@@ -146,8 +147,8 @@ class SubjectActivity : ListActivity() {
     }
 
     private fun sorted(list: List<Item>) = when (Sorting.choice(this, "items", sorts)) {
-        "Newest" -> list.sortedByDescending { it.id }
-        "Oldest" -> list.sortedBy { it.id }
+        "Date created (ascending)" -> list.sortedBy { it.id }
+        "Date created (descending)" -> list.sortedByDescending { it.id }
         "Name A–Z" -> list.sortedBy { it.title.lowercase() }
         "Name Z–A" -> list.sortedByDescending { it.title.lowercase() }
         "Type" -> list.sortedBy { it.mime }

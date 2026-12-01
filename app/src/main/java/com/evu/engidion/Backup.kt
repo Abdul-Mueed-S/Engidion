@@ -11,6 +11,22 @@ import java.util.zip.ZipOutputStream
 
 object Backup {
 
+    private val SORT_KEYS = listOf("subjects", "items", "tasks", "attendance")
+
+    private fun sortPrefs(context: Context) =
+        context.getSharedPreferences("sorting", Context.MODE_PRIVATE)
+
+    /** Each id's place in the hand-made order. */
+    private fun places(context: Context, key: String, ids: List<Long>): Map<Long, Int> =
+        Sorting.manual(context, key, ids) { it }.withIndex().associate { it.value to it.index }
+
+    /** Saves restored cards in the order they had when backed up. */
+    private fun restoreOrder(context: Context, key: String, placed: List<Pair<Int, Long>>) {
+        if (placed.isNotEmpty()) {
+            Sorting.saveOrder(context, key, placed.sortedBy { it.first }.map { it.second })
+        }
+    }
+
     /** Writes every semester into one zip. Returns the number of items saved. */
     fun write(context: Context, uri: Uri): Int {
         val db = Db.get(context)
@@ -23,15 +39,23 @@ object Backup {
                 zip.closeEntry()
             }
             val subjects = JSONArray()
-            db.allSubjects().forEach { subject ->
+            // Written oldest first, so a restore keeps the order of creation
+            val allSubjects = db.allSubjects().sortedBy { it.id }
+            val subjectPlaces = places(context, "order_subjects", allSubjects.map { it.id })
+            val itemPlaces = places(
+                context, "order_items",
+                allSubjects.flatMap { db.items(it.id) }.map { it.id }.sorted()
+            )
+            allSubjects.forEach { subject ->
                 val items = JSONArray()
-                db.items(subject.id).forEach { item ->
+                db.items(subject.id).sortedBy { it.id }.forEach { item ->
                     val json = JSONObject()
                         .put("title", item.title)
                         .put("type", item.type)
                         .put("mime", item.mime)
                         .put("unit", item.unit)
                         .put("fav", item.fav)
+                        .put("order", itemPlaces[item.id])
                     if (item.type == "link") {
                         items.put(json.put("value", item.value))
                         count++
@@ -58,12 +82,15 @@ object Backup {
                         .put("sem", subject.sem)
                         .put("attended", subject.attended)
                         .put("held", subject.held)
+                        .put("order", subjectPlaces[subject.id])
                         .put("log", log)
                         .put("items", items)
                 )
             }
             val tasks = JSONArray()
-            TaskDb.get(context).everything().forEach {
+            val allTasks = TaskDb.get(context).everything().sortedBy { it.id }
+            val taskPlaces = places(context, "order_tasks", allTasks.map { it.id })
+            allTasks.forEach {
                 tasks.put(
                     JSONObject()
                         .put("title", it.title)
@@ -74,10 +101,16 @@ object Backup {
                         .put("every", it.every)
                         .put("done", it.done)
                         .put("sem", it.sem)
+                        .put("order", taskPlaces[it.id])
                 )
             }
             text("tasks.json", tasks.toString())
-            text("data.json", JSONObject().put("subjects", subjects).toString())
+            val sorting = JSONObject()
+            SORT_KEYS.forEach { sorting.put(it, sortPrefs(context).getString(it, null)) }
+            text(
+                "data.json",
+                JSONObject().put("subjects", subjects).put("sorting", sorting).toString()
+            )
         }
         return count
     }
@@ -111,8 +144,8 @@ object Backup {
                     }
                 }
             }
-            val subjects = JSONObject(data ?: error("Not an Engidion backup"))
-                .getJSONArray("subjects")
+            val root = JSONObject(data ?: error("Not an Engidion backup"))
+            val subjects = root.getJSONArray("subjects")
             val tasks = taskData?.let { JSONArray(it) }
 
             val db = Db.get(context)
@@ -120,6 +153,9 @@ object Backup {
             val oldFiles = oldSubjects.flatMap { db.items(it.id) }
                 .filter { it.type == "file" }
                 .map { File(it.value) }
+
+            val subjectOrder = mutableListOf<Pair<Int, Long>>()
+            val itemOrder = mutableListOf<Pair<Int, Long>>()
 
             val added = db.transaction {
                 if (replace) {
@@ -135,6 +171,8 @@ object Backup {
                     val existing = if (replace) null
                     else db.allSubjects().find { it.name == name && it.sem == sem }
                     val id = existing?.id ?: db.addSubject(name, s.getString("category"), sem)
+                    // Subjects already here keep their current place
+                    if (existing == null && s.has("order")) subjectOrder.add(s.getInt("order") to id)
                     if (existing == null || existing.held == 0) {
                         db.setAttendance(id, s.optInt("attended"), s.optInt("held"))
                         val log = s.optJSONArray("log")
@@ -169,6 +207,9 @@ object Backup {
                             id, title, type, value, o.getString("mime"),
                             o.optString("unit"), o.optBoolean("fav")
                         )
+                        if (o.has("order")) {
+                            itemOrder.add(o.getInt("order") to db.items(id).maxOf { it.id })
+                        }
                         count++
                     }
                 }
@@ -181,6 +222,16 @@ object Backup {
                 it.parentFile?.delete()
             }
             oldSubjects.forEach { Shortcuts.remove(context, it.id) }
+
+            restoreOrder(context, "order_subjects", subjectOrder)
+            restoreOrder(context, "order_items", itemOrder)
+            val sorting = root.optJSONObject("sorting")
+            if (sorting != null) {
+                val editor = sortPrefs(context).edit()
+                SORT_KEYS.filter { sorting.has(it) && (replace || !sortPrefs(context).contains(it)) }
+                    .forEach { editor.putString(it, sorting.getString(it)) }
+                editor.apply()
+            }
             if (tasks != null) restoreTasks(context, tasks, replace)
             return added
         } finally {
@@ -197,6 +248,7 @@ object Backup {
             }
         }
         val present = db.everything().map { Triple(it.title, it.due, it.sem) }.toSet()
+        val order = mutableListOf<Pair<Int, Long>>()
         for (i in 0 until tasks.length()) {
             val o = tasks.getJSONObject(i)
             val task = Task(
@@ -204,8 +256,12 @@ object Backup {
                 o.getLong("due"), o.optInt("lead"), o.optInt("every"), o.optBoolean("done"),
                 o.optInt("sem", 1)
             )
-            if (Triple(task.title, task.due, task.sem) !in present) db.save(task)
+            if (Triple(task.title, task.due, task.sem) !in present) {
+                val id = db.save(task)
+                if (o.has("order")) order.add(o.getInt("order") to id)
+            }
         }
+        restoreOrder(context, "order_tasks", order)
         Reminders.rescheduleAll(context)
         Widgets.refresh(context)
     }

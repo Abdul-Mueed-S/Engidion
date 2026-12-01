@@ -29,7 +29,10 @@ class TasksActivity : ListActivity() {
     private var filter = "Upcoming"
     private lateinit var cards: CardController
 
-    private val sorts = listOf("Due date", "Title A–Z", "Newest", Sorting.MANUAL)
+    private val sorts = listOf(
+        "Due date", "Title A–Z", "Date created (ascending)", "Date created (descending)",
+        Sorting.MANUAL
+    )
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -110,7 +113,8 @@ class TasksActivity : ListActivity() {
 
     private fun sorted(list: List<Task>) = when (Sorting.choice(this, "tasks", sorts)) {
         "Title A–Z" -> list.sortedBy { it.title.lowercase() }
-        "Newest" -> list.sortedByDescending { it.id }
+        "Date created (ascending)" -> list.sortedBy { it.id }
+        "Date created (descending)" -> list.sortedByDescending { it.id }
         Sorting.MANUAL -> Sorting.manual(this, "order_tasks", list) { it.id }
         else -> list.sortedBy { it.nextDue() }
     }

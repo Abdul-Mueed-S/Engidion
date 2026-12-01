@@ -34,7 +34,10 @@ class AttendanceActivity : ListActivity() {
     private var shown: List<Subject> = emptyList()
     private lateinit var cards: CardController
 
-    private val sorts = listOf("Name A–Z", "Lowest %", "Highest %", Sorting.MANUAL)
+    private val sorts = listOf(
+        "Name A–Z", "Date created (ascending)", "Date created (descending)",
+        "Lowest %", "Highest %", Sorting.MANUAL
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -84,6 +87,8 @@ class AttendanceActivity : ListActivity() {
         fun ratio(s: Subject, empty: Float) =
             if (s.held == 0) empty else s.attended.toFloat() / s.held
         return when (Sorting.choice(this, "attendance", sorts)) {
+            "Date created (ascending)" -> list.sortedBy { it.id }
+            "Date created (descending)" -> list.sortedByDescending { it.id }
             "Lowest %" -> list.sortedBy { ratio(it, 2f) }
             "Highest %" -> list.sortedByDescending { ratio(it, -1f) }
             Sorting.MANUAL -> Sorting.manual(this, "order_subjects", list) { it.id }
