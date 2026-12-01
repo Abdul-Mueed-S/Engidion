@@ -17,7 +17,6 @@ import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -75,7 +74,7 @@ class SubjectActivity : ListActivity() {
             val title = "Scan ${System.currentTimeMillis()}"
             if (Storage.saveScan(this, subjectId, pdf.uri, title, addTo)) {
                 refresh()
-                toast("Saved. Tap ⋮ to rename.")
+                toast("Saved. Tap ⋯ to rename.")
             } else {
                 toast("Could not save the scan")
             }
@@ -305,19 +304,16 @@ class SubjectActivity : ListActivity() {
     }
 
     private fun showAddMenu() {
-        val choices = arrayOf("Scan document", "Files", "Take photo", "Link or form", "Quick note")
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Add")
-            .setItems(choices) { _, which ->
-                when (which) {
-                    0 -> scan()
-                    1 -> pickFiles.launch(arrayOf("*/*"))
-                    2 -> capturePhoto()
-                    3 -> addLink()
-                    4 -> addNote()
-                }
-            }
-            .show()
+        menuSheet(
+            "Add",
+            listOf(
+                "Scan document" to { scan() },
+                "Files" to { pickFiles.launch(arrayOf("*/*")) },
+                "Take photo" to { capturePhoto() },
+                "Link or form" to { addLink() },
+                "Quick note" to { addNote() }
+            )
+        )
     }
 
     private fun scan() {
@@ -420,25 +416,27 @@ class SubjectActivity : ListActivity() {
             return
         }
         val imp = if (item.fav) "Remove from IMP" else "Mark as IMP"
-        MaterialAlertDialogBuilder(this)
-            .setTitle(item.title)
-            .setItems(arrayOf(imp, "Share", "Rename", "Delete")) { _, which ->
-                when (which) {
-                    0 -> {
-                        db.setFav(item.id, !item.fav)
-                        refresh()
-                    }
-                    1 -> share(item)
-                    2 -> askText("Rename", "Name", item.title) {
+        menuSheet(
+            item.title,
+            listOf(
+                imp to {
+                    db.setFav(item.id, !item.fav)
+                    refresh()
+                },
+                "Share" to { share(item) },
+                "Rename" to {
+                    askText("Rename", "Name", item.title) {
                         db.renameItem(item.id, it)
                         refresh()
                     }
-                    3 -> confirm("Delete \"${item.title}\"?") {
+                },
+                "Delete" to {
+                    confirm("Delete \"${item.title}\"?") {
                         db.deleteItem(item)
                         refresh()
                     }
                 }
-            }
-            .show()
+            )
+        )
     }
 }

@@ -140,15 +140,17 @@ class TasksActivity : ListActivity() {
     }
 
     private fun moveToSemester(ids: Set<Long>) {
-        val semesters = (1..Semester.COUNT).map { "Sem $it" }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Move to")
-            .setItems(semesters.toTypedArray()) { _, which ->
-                db.all().filter { it.id in ids }.forEach { db.save(it.copy(sem = which + 1)) }
-                cards.selected.clear()
-                changed()
-            }
-            .show()
+        menuSheet(
+            "Move to",
+            (1..Semester.COUNT).map { sem ->
+                "Sem $sem" to {
+                    db.all().filter { it.id in ids }.forEach { db.save(it.copy(sem = sem)) }
+                    cards.selected.clear()
+                    changed()
+                }
+            },
+            icon = { Icons.CAP }
+        )
     }
 
     private fun actions(ids: Set<Long>): List<Pair<String, () -> Unit>> = listOf(
@@ -165,16 +167,16 @@ class TasksActivity : ListActivity() {
             return
         }
         val toggle = if (task.done) "Mark not done" else "Mark done"
-        MaterialAlertDialogBuilder(this)
-            .setTitle(task.title)
-            .setItems(arrayOf(toggle, "Edit", "Delete")) { _, which ->
-                when (which) {
-                    0 -> setDone(setOf(task.id), !task.done)
-                    1 -> edit(task)
-                    2 -> confirm("Delete \"${task.title}\"?") { delete(setOf(task.id)) }
+        menuSheet(
+            task.title,
+            listOf(
+                toggle to { setDone(setOf(task.id), !task.done) },
+                "Edit" to { edit(task) },
+                "Delete" to {
+                    confirm("Delete \"${task.title}\"?") { delete(setOf(task.id)) }
                 }
-            }
-            .show()
+            )
+        )
     }
 
     private fun edit(task: Task?) {
@@ -222,9 +224,11 @@ class TasksActivity : ListActivity() {
             form.addView(view)
         }
         fun choose(options: List<String>, onPick: (String) -> Unit) {
-            MaterialAlertDialogBuilder(this)
-                .setItems(options.toTypedArray()) { _, which -> onPick(options[which]) }
-                .show()
+            menuSheet(
+                null,
+                options.map { option -> option to { onPick(option) } },
+                icon = { Icons.NOT_DONE }
+            )
         }
 
         val dateLabel = { DateFormat.format("EEE, d MMM yyyy", time).toString() }

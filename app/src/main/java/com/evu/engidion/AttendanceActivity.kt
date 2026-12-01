@@ -174,27 +174,26 @@ class AttendanceActivity : ListActivity() {
             cards.toggle(s.id)
             return
         }
-        val choices = arrayOf("Undo last entry", "Edit counts", "Delete subject")
-        MaterialAlertDialogBuilder(this)
-            .setTitle(s.name)
-            .setItems(choices) { _, which ->
-                when (which) {
-                    0 -> {
-                        val last = db.log(s.id).firstOrNull()
-                        if (last == null) {
-                            toast("Nothing to undo")
-                        } else {
-                            db.undoMark(s.id, last)
-                            changed()
-                        }
+        menuSheet(
+            s.name,
+            listOf(
+                "Undo last entry" to {
+                    val last = db.log(s.id).firstOrNull()
+                    if (last == null) {
+                        toast("Nothing to undo")
+                    } else {
+                        db.undoMark(s.id, last)
+                        changed()
                     }
-                    1 -> editCounts(s)
-                    2 -> confirm("Delete \"${s.name}\"? Its files and attendance are removed too.") {
+                },
+                "Edit counts" to { editCounts(s) },
+                "Delete subject" to {
+                    confirm("Delete \"${s.name}\"? Its files and attendance are removed too.") {
                         delete(setOf(s.id))
                     }
                 }
-            }
-            .show()
+            )
+        )
     }
 
     private fun editCounts(s: Subject) {

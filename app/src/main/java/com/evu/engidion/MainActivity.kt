@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.widget.Toolbar
@@ -30,8 +31,6 @@ class MainActivity : ListActivity() {
         "Most items", Sorting.MANUAL
     )
 
-    private val drawerActions = mutableListOf<() -> Unit>()
-    private val drawerAdapter = RowAdapter({ drawerActions.getOrNull(it)?.invoke() }) {}
     private var semestersOpen = false
 
     private val semesters = (1..Semester.COUNT).map { "Sem $it" }
@@ -42,10 +41,7 @@ class MainActivity : ListActivity() {
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.root).padForSystemBars()
         drawer = findViewById(R.id.drawer)
-        findViewById<RecyclerView>(R.id.drawer_list).apply {
-            adapter = drawerAdapter
-            padForSystemBars()
-        }
+        findViewById<View>(R.id.drawer_list).padForSystemBars()
         setupHeader()
         closeDrawerOnBack()
 
@@ -126,27 +122,30 @@ class MainActivity : ListActivity() {
     }
 
     private fun buildDrawer() {
-        val rows = mutableListOf<Row>()
-        drawerActions.clear()
-        fun add(row: Row, action: () -> Unit) {
-            rows.add(row)
-            drawerActions.add(action)
+        val items = findViewById<LinearLayout>(R.id.drawer_items)
+        items.removeAllViews()
+        fun add(
+            icon: String, label: String, selected: Boolean = false, end: String? = null,
+            indent: Int = 0, onClick: () -> Unit
+        ) {
+            items.addView(
+                iconRow(icon, label, selected, end, indent = indent, onClick = onClick)
+            )
         }
-        fun link(title: String, section: String? = null) = Row(
-            title, "", "", trailing = Trailing.CHEVRON, grouped = true, section = section
-        )
         fun go(target: Class<*>) = startActivity(Intent(this, target))
 
         val current = Semester.current(this)
-        add(Row("Semester $current", "", "", trailing = Trailing.TEXT, grouped = true,
-            section = "Semester", label = if (semestersOpen) "▲" else "▼")) {
+        add(Icons.CAP, "Semester $current", end = if (semestersOpen) Icons.UP else Icons.DOWN) {
             semestersOpen = !semestersOpen
             buildDrawer()
         }
         if (semestersOpen) {
             semesters.forEachIndexed { index, name ->
-                val trailing = if (index + 1 == current) Trailing.CHECK else Trailing.NONE
-                add(Row("     $name", "", "", trailing = trailing, grouped = true)) {
+                val chosen = index + 1 == current
+                add(
+                    if (chosen) Icons.DONE else Icons.NOT_DONE, name,
+                    selected = chosen, indent = 20
+                ) {
                     Semester.set(this, index + 1)
                     semestersOpen = false
                     category = ALL_CHIP
@@ -156,40 +155,44 @@ class MainActivity : ListActivity() {
                 }
             }
         }
-        add(link("Tasks", "Study")) { go(TasksActivity::class.java) }
-        add(link("Attendance")) { go(AttendanceActivity::class.java) }
-        add(link("Important")) {
+
+        items.addView(sectionLabel("Study"))
+        add(Icons.TASKS, "Tasks") { go(TasksActivity::class.java) }
+        add(Icons.ATTENDANCE, "Attendance") { go(AttendanceActivity::class.java) }
+        add(Icons.IMP, "Important") {
             startActivity(
                 Intent(this, SubjectActivity::class.java).putExtra("id", SubjectActivity.IMPORTANT)
             )
         }
-        add(link("Move data here", "Data")) { moveData() }
-        add(link("Settings")) { go(SettingsActivity::class.java) }
-        drawerAdapter.submit(rows)
+        items.addView(sectionLabel("App"))
+        add(Icons.MOVE_IN, "Move data here") { moveData() }
+        add(Icons.SETTINGS, "Settings") { go(SettingsActivity::class.java) }
     }
 
     /** Brings every subject and task of another semester into the current one. */
     private fun moveData() {
         val current = Semester.current(this)
         val others = (1..Semester.COUNT).filter { it != current }
+        menuSheet(
+            "Move into Sem $current from",
+            others.map { from -> "Sem $from" to { confirmMove(from, current) } },
+            icon = { Icons.CAP }
+        )
+    }
+
+    private fun confirmMove(from: Int, current: Int) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("Move into Sem $current from")
-            .setItems(others.map { "Sem $it" }.toTypedArray()) { _, which ->
-                val from = others[which]
-                MaterialAlertDialogBuilder(this)
-                    .setMessage("Move all subjects and tasks from Sem $from to Sem $current?")
-                    .setPositiveButton("Move") { _, _ ->
-                        val subjects = db.moveSemester(from, current)
-                        val taskDb = TaskDb.get(this)
-                        val tasks = taskDb.everything().filter { it.sem == from }
-                        tasks.forEach { taskDb.save(it.copy(sem = current)) }
-                        toast("Moved $subjects subject(s) and ${tasks.size} task(s)")
-                        drawer.closeDrawers()
-                        changed()
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+            .setMessage("Move all subjects and tasks from Sem $from to Sem $current?")
+            .setPositiveButton("Move") { _, _ ->
+                val subjects = db.moveSemester(from, current)
+                val taskDb = TaskDb.get(this)
+                val tasks = taskDb.everything().filter { it.sem == from }
+                tasks.forEach { taskDb.save(it.copy(sem = current)) }
+                toast("Moved $subjects subject(s) and ${tasks.size} task(s)")
+                drawer.closeDrawers()
+                changed()
             }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -285,32 +288,37 @@ class MainActivity : ListActivity() {
             cards.toggle(subject.id)
             return
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(subject.name)
-            .setItems(arrayOf("Edit", "Move to semester", "Add to home screen", "Delete")) { _, which ->
-                when (which) {
-                    0 -> subjectDialog(subject) { name, cat ->
+        menuSheet(
+            subject.name,
+            listOf(
+                "Edit" to {
+                    subjectDialog(subject) { name, cat ->
                         db.updateSubject(subject.id, name, cat)
                         changed()
                     }
-                    1 -> move("\"${subject.name}\"", setOf(subject.id))
-                    2 -> Shortcuts.pin(this, subject)
-                    3 -> confirm("Delete \"${subject.name}\" and everything in it?") {
+                },
+                "Move to semester" to { move("\"${subject.name}\"", setOf(subject.id)) },
+                "Add to home screen" to { Shortcuts.pin(this, subject) },
+                "Delete" to {
+                    confirm("Delete \"${subject.name}\" and everything in it?") {
                         delete(setOf(subject.id))
                     }
                 }
-            }
-            .show()
+            )
+        )
     }
 
     private fun move(what: String, ids: Set<Long>) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Move $what to")
-            .setItems(semesters.toTypedArray()) { _, which ->
-                ids.forEach { db.moveSubject(it, which + 1) }
-                cards.selected.clear()
-                changed()
-            }
-            .show()
+        menuSheet(
+            "Move $what to",
+            semesters.mapIndexed { index, name ->
+                name to {
+                    ids.forEach { db.moveSubject(it, index + 1) }
+                    cards.selected.clear()
+                    changed()
+                }
+            },
+            icon = { Icons.CAP }
+        )
     }
 }

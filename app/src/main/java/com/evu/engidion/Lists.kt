@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import kotlin.math.hypot
 
@@ -51,15 +50,18 @@ fun AppCompatActivity.addSortButton(key: String, options: List<String>, onChange
         setIcon(R.drawable.ic_sort)
         setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         setOnMenuItemClickListener {
-            val current = options.indexOf(Sorting.choice(this@addSortButton, key, options))
-            MaterialAlertDialogBuilder(this@addSortButton)
-                .setTitle("Sort by")
-                .setSingleChoiceItems(options.toTypedArray(), current) { dialog, which ->
-                    Sorting.choose(this@addSortButton, key, options[which])
-                    dialog.dismiss()
-                    onChange()
-                }
-                .show()
+            val activity = this@addSortButton
+            activity.menuSheet(
+                "Sort by",
+                options.map { option ->
+                    option to {
+                        Sorting.choose(activity, key, option)
+                        onChange()
+                    }
+                },
+                current = Sorting.choice(activity, key, options),
+                icon = { Icons.SORT }
+            )
             true
         }
     }
@@ -135,10 +137,7 @@ class CardController(
             },
             "Cancel selection" to { done() }
         )
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("${selected.size} selected")
-            .setItems(choices.map { it.first }.toTypedArray()) { _, which -> choices[which].second() }
-            .show()
+        activity.menuSheet("${selected.size} selected", choices)
     }
 
     /**
@@ -263,17 +262,17 @@ class CardController(
 
 /** Lets the user choose one of their own categories, make a new one, or clear it. */
 fun Context.pickCategory(existing: List<String>, onPick: (String) -> Unit) {
-    val choices = existing + listOf("New category…", "No category")
-    MaterialAlertDialogBuilder(this)
-        .setTitle("Move to category")
-        .setItems(choices.toTypedArray()) { _, which ->
-            when {
-                which < existing.size -> onPick(existing[which])
-                which == existing.size -> newCategory(onName = onPick)
-                else -> onPick("")
-            }
+    val choices = existing.map { it to { onPick(it) } } + listOf<Pair<String, () -> Unit>>(
+        "New category…" to { newCategory(onName = onPick) },
+        "No category" to { onPick("") }
+    )
+    menuSheet("Move to category", choices, icon = {
+        when {
+            it < existing.size -> Icons.FOLDER
+            it == existing.size -> Icons.PLUS
+            else -> Icons.CLOSE
         }
-        .show()
+    })
 }
 
 fun Context.newCategory(initial: String = "", onName: (String) -> Unit) {
@@ -284,12 +283,13 @@ fun Context.newCategory(initial: String = "", onName: (String) -> Unit) {
 
 /** Long-press menu of a category chip. An empty new name removes the category. */
 fun Context.editCategory(name: String, onChange: (String) -> Unit) {
-    MaterialAlertDialogBuilder(this)
-        .setTitle(name)
-        .setItems(arrayOf("Rename", "Remove category")) { _, which ->
-            if (which == 0) newCategory(name, onChange) else onChange("")
-        }
-        .show()
+    menuSheet(
+        name,
+        listOf(
+            "Rename" to { newCategory(name, onChange) },
+            "Remove category" to { onChange("") }
+        )
+    )
 }
 
 fun Db.setItemCategory(id: Long, category: String) {
