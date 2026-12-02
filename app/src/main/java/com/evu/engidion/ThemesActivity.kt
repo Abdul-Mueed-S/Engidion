@@ -2,14 +2,10 @@ package com.evu.engidion
 
 import android.graphics.Color
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 
 class ThemesActivity : AppCompatActivity() {
@@ -101,26 +97,23 @@ class ThemesActivity : AppCompatActivity() {
     }
 
     private fun pick(title: String, options: List<String>, key: String) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(title)
-            .setItems(options.toTypedArray()) { _, which -> change(key, options[which]) }
-            .show()
+        menuSheet(
+            title,
+            options.map { option -> option to { change(key, option) } },
+            current = AppPrefs.get(this, key, ""),
+            icon = { Icons.THEME }
+        )
     }
 
     private fun pickColor(role: ColorRole) {
-        val labels: List<CharSequence> = listOf<CharSequence>("Theme default") + role.choices.map {
-            SpannableString("⬤  ${it.name}").apply {
-                setSpan(
-                    ForegroundColorSpan(Color.parseColor(it.hex)),
-                    0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(role.label)
-            .setItems(labels.toTypedArray()) { _, which ->
-                change("role_${role.key}", if (which == 0) null else role.choices[which - 1].name)
-            }
-            .show()
+        val items = listOf<Pair<String, () -> Unit>>("Theme default" to { change("role_${role.key}", null) }) +
+                role.choices.map { it.name to { change("role_${role.key}", it.name) } }
+        menuSheet(
+            role.label,
+            items,
+            current = AppPrefs.get(this, "role_${role.key}", "").ifEmpty { "Theme default" },
+            icon = { if (it == 0) Icons.NOT_DONE else Icons.DOT },
+            iconTint = { if (it == 0) null else Color.parseColor(role.choices[it - 1].hex) }
+        )
     }
 }

@@ -6,7 +6,6 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutManagerCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.concurrent.thread
 
 class ShareActivity : AppCompatActivity() {
@@ -23,20 +22,20 @@ class ShareActivity : AppCompatActivity() {
 
     private fun choose() {
         val subjects = db.subjects()
-        val names = subjects.map { it.name } + "+ New subject"
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Save to")
-            .setItems(names.toTypedArray()) { _, which ->
-                if (which < subjects.size) {
-                    save(subjects[which].id)
-                } else {
-                    subjectDialog(null, onCancel = { finish() }) { name, category ->
-                        save(db.addSubject(name, category))
+        val items = subjects.map { subject -> subject.name to { save(subject.id) } } +
+                listOf<Pair<String, () -> Unit>>(
+                    "New subject" to {
+                        subjectDialog(null, onCancel = { finish() }) { name, category ->
+                            save(db.addSubject(name, category))
+                        }
                     }
-                }
-            }
-            .setOnCancelListener { finish() }
-            .show()
+                )
+        menuSheet(
+            "Save to",
+            items,
+            icon = { if (it < subjects.size) Icons.FOLDER else Icons.PLUS },
+            onCancel = { finish() }
+        )
     }
 
     private fun sharedUris(): List<Uri> =

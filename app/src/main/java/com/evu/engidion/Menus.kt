@@ -23,6 +23,7 @@ import com.google.android.material.color.MaterialColors
 /**
  * Line icons drawn on a 24 x 24 grid.
  * M x y = move, L x y = line, Z = close, O x y r = circle.
+ * A leading "F " fills the shape instead of outlining it.
  */
 object Icons {
     const val EDIT = "M 5 19 L 5 15.5 L 15.5 5 L 19 8.500 L 8.500 19 Z M 13.500 7 L 17 10.500"
@@ -53,6 +54,8 @@ object Icons {
     const val SETTINGS = "M 4 7 L 12 7 M 18 7 L 20 7 O 15 7 2.500 M 4 17 L 6 17 M 12 17 L 20 17 O 9 17 2.500"
     const val DOWN = "M 7 10 L 12 15 L 17 10"
     const val UP = "M 7 14 L 12 9 L 17 14"
+    const val DOT = "F O 12 12 8"
+    const val THEME = "O 12 12 8.500 M 12 3.500 L 12 20.500"
 
     /** The icon for a menu option, picked from its wording. */
     fun of(label: String): String = when {
@@ -79,10 +82,13 @@ object Icons {
     }
 }
 
-class LineIcon(data: String, color: Int) : Drawable() {
+class LineIcon(raw: String, color: Int) : Drawable() {
+
+    private val filled = raw.startsWith("F ")
+    private val data = raw.removePrefix("F ")
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
+        style = if (filled) Paint.Style.FILL else Paint.Style.STROKE
         strokeWidth = 1.7f
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
@@ -139,12 +145,13 @@ fun Context.iconRow(
     selected: Boolean = false,
     end: String? = null,
     tint: Int? = null,
+    iconTint: Int? = null,
     indent: Int = 0,
     onClick: () -> Unit
 ): View {
     val color = tint ?: onSurface()
     fun image(data: String, size: Int) = ImageView(this).apply {
-        setImageDrawable(LineIcon(data, color))
+        setImageDrawable(LineIcon(data, iconTint ?: color))
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
     val row = LinearLayout(this).apply {
@@ -195,12 +202,14 @@ fun Context.sectionLabel(text: String): TextView = TextView(this).apply {
  *
  * @param current the option that gets a tick
  * @param icon overrides the icon chosen from the wording, for the user's own names
+ * @param iconTint colours one option's icon, for example a colour swatch
  */
 fun Context.menuSheet(
     title: String?,
     items: List<Pair<String, () -> Unit>>,
     current: String? = null,
     icon: ((index: Int) -> String)? = null,
+    iconTint: ((index: Int) -> Int?)? = null,
     onCancel: () -> Unit = {}
 ) {
     val dialog = BottomSheetDialog(this)
@@ -240,7 +249,8 @@ fun Context.menuSheet(
             iconRow(
                 data, label,
                 end = if (label == current) Icons.CHECK else null,
-                tint = if (danger) error else null
+                tint = if (danger) error else null,
+                iconTint = iconTint?.invoke(index)
             ) {
                 dialog.dismiss()
                 action()

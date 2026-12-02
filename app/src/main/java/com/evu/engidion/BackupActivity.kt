@@ -118,25 +118,25 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private fun chooseFrequency() {
-        val options = arrayOf("Every day", "Every 7 days", "Every 30 days", "Custom...")
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Frequency")
-            .setItems(options) { _, which ->
-                if (which == 3) {
-                    askText("Custom interval", "e.g. 12h or 3d") { text ->
-                        val match = Regex("""^(\d{1,4})\s*([hd])$""").matchEntire(text.lowercase())
-                        val number = match?.groupValues?.get(1)?.toLong() ?: 0L
-                        if (match == null || number == 0L) {
-                            toast("Use a form like 12h or 3d")
-                        } else {
-                            setHours(if (match.groupValues[2] == "d") number * 24 else number)
-                        }
-                    }
-                } else {
-                    setHours(longArrayOf(24, 168, 720)[which])
-                }
+        fun custom() = askText("Custom interval", "e.g. 12h or 3d") { text ->
+            val match = Regex("""^(\d{1,4})\s*([hd])$""").matchEntire(text.lowercase())
+            val number = match?.groupValues?.get(1)?.toLong() ?: 0L
+            if (match == null || number == 0L) {
+                toast("Use a form like 12h or 3d")
+            } else {
+                setHours(if (match.groupValues[2] == "d") number * 24 else number)
             }
-            .show()
+        }
+        menuSheet(
+            "Frequency",
+            listOf(
+                "Every day" to { setHours(24) },
+                "Every 7 days" to { setHours(168) },
+                "Every 30 days" to { setHours(720) },
+                "Custom..." to { custom() }
+            ),
+            icon = { if (it == 3) Icons.EDIT else Icons.ATTENDANCE }
+        )
     }
 
     private fun setHours(hours: Long) {
@@ -147,14 +147,16 @@ class BackupActivity : AppCompatActivity() {
 
     private fun chooseKeep() {
         val values = intArrayOf(3, 5, 10, 20, 0)
-        val labels = values.map { if (it == 0) "All" else "Last $it" }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Retention")
-            .setItems(labels) { _, which ->
-                BackupPrefs.setKeep(this, values[which])
-                load()
-            }
-            .show()
+        menuSheet(
+            "Retention",
+            values.map { v ->
+                (if (v == 0) "All" else "Last $v") to {
+                    BackupPrefs.setKeep(this, v)
+                    load()
+                }
+            },
+            icon = { Icons.FILE }
+        )
     }
 
     private fun backupNow() {
