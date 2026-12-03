@@ -169,26 +169,66 @@ class MainActivity : ListActivity() {
         add(Icons.SETTINGS, "Settings") { go(SettingsActivity::class.java) }
     }
 
-    /** Brings every subject and task of another semester into the current one. */
+    /** Brings subjects of another semester into this one, keeping only what the user ticks. */
     private fun moveData() {
         val current = Semester.current(this)
-        val others = (1..Semester.COUNT).filter { it != current }
+        val all = db.allSubjects()
+        val others = (1..Semester.COUNT).filter { sem -> sem != current && all.any { it.sem == sem } }
+        if (others.isEmpty()) {
+            toast("No other semester has subjects")
+            return
+        }
         menuSheet(
             "Move into Sem $current from",
-            others.map { from -> "Sem $from" to { confirmMove(from, current) } },
+            others.map { from ->
+                "Sem $from  ·  ${all.count { it.sem == from }} subject(s)" to { pickSubjects(from, current) }
+            },
             icon = { Icons.CAP }
         )
     }
 
-    private fun confirmMove(from: Int, current: Int) {
+    private fun pickSubjects(from: Int, current: Int) {
+        val subjects = db.allSubjects().filter { it.sem == from }
+        val ticked = BooleanArray(subjects.size) { true }
         MaterialAlertDialogBuilder(this)
-            .setMessage("Move all subjects and tasks from Sem $from to Sem $current?")
+            .setTitle("Subjects to move from Sem $from")
+            .setMultiChoiceItems(subjects.map { it.name }.toTypedArray(), ticked) { _, which, on ->
+                ticked[which] = on
+            }
+            .setPositiveButton("Next") { _, _ ->
+                val chosen = subjects.filterIndexed { index, _ -> ticked[index] }
+                if (chosen.isEmpty()) toast("No subject chosen")
+                else pickCarry(from, current, chosen, chosen.size == subjects.size)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun pickCarry(from: Int, current: Int, chosen: List<Subject>, everything: Boolean) {
+        val labels = arrayOf(
+            "Subject categories", "File categories", "IMP marks", "Attendance records",
+            "Tasks (unticked stay in Sem $from)"
+        )
+        val ticked = BooleanArray(labels.size) { true }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Carry over (unticked are reset)")
+            .setMultiChoiceItems(labels, ticked) { _, which, on -> ticked[which] = on }
             .setPositiveButton("Move") { _, _ ->
-                val subjects = db.moveSemester(from, current)
-                val taskDb = TaskDb.get(this)
-                val tasks = taskDb.everything().filter { it.sem == from }
-                tasks.forEach { taskDb.save(it.copy(sem = current)) }
-                toast("Moved $subjects subject(s) and ${tasks.size} task(s)")
+                val carry = Carry(ticked[0], ticked[1], ticked[2], ticked[3], ticked[4])
+                db.carry(chosen.map { it.id }.toSet(), current, carry)
+                var tasks = 0
+                if (carry.tasks) {
+                    val names = chosen.map { it.name }.toSet()
+                    val taskDb = TaskDb.get(this)
+                    // Tasks without a subject move only when every subject moves
+                    taskDb.everything().filter {
+                        it.sem == from && (it.subject in names || (everything && it.subject.isEmpty()))
+                    }.forEach {
+                        taskDb.save(it.copy(sem = current))
+                        tasks++
+                    }
+                }
+                toast("Moved ${chosen.size} subject(s) and $tasks task(s)")
                 drawer.closeDrawers()
                 changed()
             }

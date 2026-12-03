@@ -8,7 +8,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.documentfile.provider.DocumentFile
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.concurrent.thread
 
 class BackupActivity : AppCompatActivity() {
@@ -33,7 +32,7 @@ class BackupActivity : AppCompatActivity() {
 
     private val pickFile =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) confirmRestore(uri, "this file")
+            if (uri != null) startImport(uri, "from this file") { load() }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,7 +110,7 @@ class BackupActivity : AppCompatActivity() {
         saved.forEachIndexed { index, backup ->
             add(Row(date(backup.time), backup.name, "", trailing = Trailing.TEXT, label = "Restore",
                 section = if (index == 0) "Saved backups" else null)) {
-                confirmRestore(backup.uri, "the backup from ${date(backup.time)}")
+                startImport(backup.uri, "from ${date(backup.time)}") { load() }
             }
         }
         adapter.submit(rows)
@@ -168,41 +167,6 @@ class BackupActivity : AppCompatActivity() {
                 toast(if (ok) "Backup saved" else "Backup failed. Re-choose the folder.")
                 load()
             }
-        }
-    }
-
-    private fun confirmRestore(uri: Uri, source: String) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Restore")
-            .setMessage("Restore from $source?\n\nMerge adds what is missing. Replace all deletes your current data first.")
-            .setPositiveButton("Merge") { _, _ -> restore(uri, replace = false) }
-            .setNeutralButton("Replace all") { _, _ ->
-                confirmReplace(uri, source)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun confirmReplace(uri: Uri, source: String) {
-        MaterialAlertDialogBuilder(this)
-            .setMessage("Delete everything in Engidion and replace it with $source? This cannot be undone.")
-            .setPositiveButton("Replace") { _, _ -> restore(uri, replace = true) }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun restore(uri: Uri, replace: Boolean) {
-        toast("Restoring...")
-        val app = applicationContext
-        thread {
-            val message = try {
-                val count = Backup.restore(app, uri, replace)
-                Shortcuts.publish(app)
-                "Restored $count item(s)"
-            } catch (e: Exception) {
-                "Restore failed. Your data was not changed."
-            }
-            runOnUiThread { toast(message) }
         }
     }
 }

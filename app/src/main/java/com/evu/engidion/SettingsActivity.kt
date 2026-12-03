@@ -22,7 +22,9 @@ fun AppCompatActivity.setupList(title: String, adapter: RowAdapter) {
 class SettingsActivity : AppCompatActivity() {
 
     private val adapter = RowAdapter(::open) {}
-    private val targets = listOf(ThemesActivity::class.java, BackupActivity::class.java)
+    private val targets = listOf(
+        ThemesActivity::class.java, BackupActivity::class.java, TransferActivity::class.java
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -38,7 +40,8 @@ class SettingsActivity : AppCompatActivity() {
         adapter.submit(
             listOf(
                 row("Themes", AppPrefs.themeName(this), "Appearance"),
-                row("Backup & restore", "Automatic backups to a folder", "Data & backup")
+                row("Backup & restore", "Automatic backups to a folder", "Data & backup"),
+                row("Export & import", "Pick exactly what to send or bring in", "Data & backup")
             )
         )
     }

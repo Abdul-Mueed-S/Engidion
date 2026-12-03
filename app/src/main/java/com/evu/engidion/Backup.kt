@@ -27,8 +27,11 @@ object Backup {
         }
     }
 
-    /** Writes every semester into one zip. Returns the number of items saved. */
-    fun write(context: Context, uri: Uri): Int {
+    private fun itemsOf(db: Db, subject: Subject, pick: Selection?): List<Item> =
+        if (pick?.files == false) emptyList() else db.items(subject.id)
+
+    /** Writes every semester into one zip, or only what [pick] ticks. Returns the number of items saved. */
+    fun write(context: Context, uri: Uri, pick: Selection? = null): Int {
         val db = Db.get(context)
         var count = 0
         val output = context.contentResolver.openOutputStream(uri) ?: error("Cannot write")
@@ -41,14 +44,15 @@ object Backup {
             val subjects = JSONArray()
             // Written oldest first, so a restore keeps the order of creation
             val allSubjects = db.allSubjects().sortedBy { it.id }
+                .filter { pick == null || it.id in pick.subjects }
             val subjectPlaces = places(context, "order_subjects", allSubjects.map { it.id })
             val itemPlaces = places(
                 context, "order_items",
-                allSubjects.flatMap { db.items(it.id) }.map { it.id }.sorted()
+                allSubjects.flatMap { itemsOf(db, it, pick) }.map { it.id }.sorted()
             )
             allSubjects.forEach { subject ->
                 val items = JSONArray()
-                db.items(subject.id).sortedBy { it.id }.forEach { item ->
+                itemsOf(db, subject, pick).sortedBy { it.id }.forEach { item ->
                     val json = JSONObject()
                         .put("title", item.title)
                         .put("type", item.type)
@@ -72,7 +76,8 @@ object Backup {
                     }
                 }
                 val log = JSONArray()
-                db.log(subject.id).forEach {
+                val withAttendance = pick?.attendance != false
+                (if (withAttendance) db.log(subject.id) else emptyList()).forEach {
                     log.put(JSONObject().put("time", it.time).put("present", it.present))
                 }
                 subjects.put(
@@ -80,8 +85,8 @@ object Backup {
                         .put("name", subject.name)
                         .put("category", subject.category)
                         .put("sem", subject.sem)
-                        .put("attended", subject.attended)
-                        .put("held", subject.held)
+                        .put("attended", if (withAttendance) subject.attended else 0)
+                        .put("held", if (withAttendance) subject.held else 0)
                         .put("order", subjectPlaces[subject.id])
                         .put("log", log)
                         .put("items", items)
@@ -89,6 +94,7 @@ object Backup {
             }
             val tasks = JSONArray()
             val allTasks = TaskDb.get(context).everything().sortedBy { it.id }
+                .filter { pick == null || it.id in pick.tasks }
             val taskPlaces = places(context, "order_tasks", allTasks.map { it.id })
             allTasks.forEach {
                 tasks.put(
@@ -117,9 +123,10 @@ object Backup {
 
     /**
      * Merges the backup into the app, or replaces everything when [replace] is true.
-     * Subjects and items change in one transaction, so a failure leaves them as they were.
+     * Only what [pick] ticks is brought in. Subjects and items change in one transaction,
+     * so a failure leaves them as they were.
      */
-    fun restore(context: Context, uri: Uri, replace: Boolean): Int {
+    fun restore(context: Context, uri: Uri, replace: Boolean, pick: Selection? = null): Int {
         val temp = File(context.cacheDir, "restore").apply {
             deleteRecursively()
             mkdirs()
@@ -165,6 +172,7 @@ object Backup {
                 }
                 var count = 0
                 for (i in 0 until subjects.length()) {
+                    if (pick != null && i.toLong() !in pick.subjects) continue
                     val s = subjects.getJSONObject(i)
                     val name = s.getString("name")
                     val sem = s.optInt("sem", 1)
@@ -173,7 +181,7 @@ object Backup {
                     val id = existing?.id ?: db.addSubject(name, s.getString("category"), sem)
                     // Subjects already here keep their current place
                     if (existing == null && s.has("order")) subjectOrder.add(s.getInt("order") to id)
-                    if (existing == null || existing.held == 0) {
+                    if ((existing == null || existing.held == 0) && pick?.attendance != false) {
                         db.setAttendance(id, s.optInt("attended"), s.optInt("held"))
                         val log = s.optJSONArray("log")
                         if (log != null && db.log(id).isEmpty()) {
@@ -187,7 +195,7 @@ object Backup {
                         val detail = if (it.type == "link") it.value else "${File(it.value).length()}"
                         listOf(it.title, it.type, detail)
                     }.toSet()
-                    val items = s.getJSONArray("items")
+                    val items = if (pick?.files == false) JSONArray() else s.getJSONArray("items")
                     for (j in 0 until items.length()) {
                         val o = items.getJSONObject(j)
                         val title = o.getString("title")
@@ -232,14 +240,14 @@ object Backup {
                     .forEach { editor.putString(it, sorting.getString(it)) }
                 editor.apply()
             }
-            if (tasks != null) restoreTasks(context, tasks, replace)
+            if (tasks != null) restoreTasks(context, tasks, replace, pick)
             return added
         } finally {
             temp.deleteRecursively()
         }
     }
 
-    private fun restoreTasks(context: Context, tasks: JSONArray, replace: Boolean) {
+    private fun restoreTasks(context: Context, tasks: JSONArray, replace: Boolean, pick: Selection?) {
         val db = TaskDb.get(context)
         if (replace) {
             db.everything().forEach {
@@ -250,6 +258,7 @@ object Backup {
         val present = db.everything().map { Triple(it.title, it.due, it.sem) }.toSet()
         val order = mutableListOf<Pair<Int, Long>>()
         for (i in 0 until tasks.length()) {
+            if (pick != null && i.toLong() !in pick.tasks) continue
             val o = tasks.getJSONObject(i)
             val task = Task(
                 0L, o.getString("title"), o.optString("note"), o.optString("subject"),
