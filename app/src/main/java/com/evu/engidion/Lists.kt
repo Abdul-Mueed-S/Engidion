@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
@@ -95,6 +96,9 @@ class CardController(
     private val onButton: () -> Unit = {},
     private val actions: (ids: Set<Long>) -> List<Pair<String, () -> Unit>>
 ) {
+    /** Turn off for modes that list something other than the cards that can be reordered. */
+    var dragEnabled: () -> Boolean = { true }
+
     val selected = linkedSetOf<Long>()
     val selecting get() = selected.isNotEmpty()
 
@@ -183,6 +187,17 @@ class CardController(
         val callback = object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0
         ) {
+            override fun getDragDirs(
+                recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
+            ): Int = if (!dragEnabled()) {
+                0
+            } else if (recyclerView.layoutManager is GridLayoutManager) {
+                ItemTouchHelper.UP or ItemTouchHelper.DOWN or
+                        ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+            } else {
+                ItemTouchHelper.UP or ItemTouchHelper.DOWN
+            }
+
             override fun onMove(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,

@@ -32,6 +32,8 @@ class AttendanceActivity : ListActivity() {
     private val db by lazy { Db.get(this) }
     private val adapter = RowAdapter(::details, ::more)
     private var shown: List<Subject> = emptyList()
+    private var open: List<Pending> = emptyList()
+    private var unregistered = false
     private lateinit var cards: CardController
 
     private val sorts = listOf(
@@ -43,7 +45,9 @@ class AttendanceActivity : ListActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupList("Attendance", adapter)
+        findViewById<View>(R.id.chip_scroll).visibility = View.VISIBLE
         cards = CardController(this, adapter, ::refresh, null, actions = ::actions)
+        cards.dragEnabled = { !unregistered }
         // "My order" is shared with the home screen
         cards.enableDrag(
             "attendance", "order_subjects",
@@ -67,15 +71,67 @@ class AttendanceActivity : ListActivity() {
         AttendanceWidget.refresh(this)
     }
 
+    /** Classes that ended without an answer, newest first. */
+    private fun refreshOpen() {
+        val mine = db.subjects().map { it.id }.toSet()
+        open = db.pending().filter { it.subjectId in mine }
+        val labels = listOf("Subjects", "Unregistered" + if (open.isEmpty()) "" else " (${open.size})")
+        findViewById<com.google.android.material.chip.ChipGroup>(R.id.chips)
+            .show(labels, if (unregistered) labels[1] else labels[0]) {
+                unregistered = it == labels[1]
+                cards.selected.clear()
+                refresh()
+            }
+        if (unregistered) {
+            shown = emptyList()
+            adapter.submit(
+                if (open.isEmpty()) {
+                    listOf(Row("All caught up", "Classes you answer \"Later\" appear here", "", trailing = Trailing.NONE))
+                } else {
+                    open.map { Row(it.subject, "Class ended ${formatWhen(it.time)}", "?") }
+                }
+            )
+            cards.sync()
+            findViewById<View>(R.id.empty).visibility = View.GONE
+        }
+    }
+
+    private fun answer(entry: Pending) {
+        menuSheet(
+            entry.subject,
+            listOf(
+                "Mark present" to { register(entry, true) },
+                "Mark absent" to { register(entry, false) },
+                "Delete entry" to {
+                    db.deletePending(entry.id)
+                    refresh()
+                    undoBar("Entry deleted") {
+                        db.addPending(entry.subjectId, entry.time)
+                        refresh()
+                    }
+                }
+            )
+        )
+    }
+
+    private fun register(entry: Pending, present: Boolean) {
+        db.markAt(entry.subjectId, present, entry.time)
+        db.deletePending(entry.id)
+        changed()
+    }
+
     private fun refresh() {
         val target = Attendance.target(this)
         findViewById<MaterialToolbar>(R.id.toolbar).subtitle =
             "Sem ${Semester.current(this)}  ·  Target $target%"
+        refreshOpen()
+        if (unregistered) return
         shown = sorted(db.subjects())
         adapter.submit(shown.map {
             Row(
                 it.name, Attendance.status(it, target), Attendance.percent(it),
-                id = it.id, selected = it.id in cards.selected
+                id = it.id, selected = it.id in cards.selected,
+                color = it.color.takeIf { c -> c != 0 }, icon = Icons.SUBJECT[it.icon]
             )
         })
         cards.sync()
@@ -104,22 +160,23 @@ class AttendanceActivity : ListActivity() {
 
     private fun delete(ids: Set<Long>) {
         ids.forEach {
-            db.deleteSubject(it)
+            db.trashSubject(it)
             Shortcuts.remove(this, it)
         }
         Shortcuts.publish(this)
         cards.selected.clear()
         changed()
+        undoBar("Deleted ${ids.size} subject(s)") {
+            ids.forEach { db.restoreSubject(it) }
+            Shortcuts.publish(this)
+            changed()
+        }
     }
 
     private fun actions(ids: Set<Long>): List<Pair<String, () -> Unit>> = listOf(
         "Mark present" to { mark(ids, true) },
         "Mark absent" to { mark(ids, false) },
-        "Delete subjects" to {
-            confirm("Delete ${ids.size} subject(s)? Their files and attendance are removed too.") {
-                delete(ids)
-            }
-        }
+        "Delete subjects" to { delete(ids) }
     )
 
     private fun setTarget() {
@@ -136,6 +193,10 @@ class AttendanceActivity : ListActivity() {
     }
 
     private fun details(position: Int) {
+        if (unregistered) {
+            open.getOrNull(position)?.let { answer(it) }
+            return
+        }
         val s = shown.getOrNull(position) ?: return
         if (cards.selecting) {
             cards.toggle(s.id)
@@ -169,6 +230,10 @@ class AttendanceActivity : ListActivity() {
     }
 
     private fun more(position: Int) {
+        if (unregistered) {
+            open.getOrNull(position)?.let { answer(it) }
+            return
+        }
         val s = shown.getOrNull(position) ?: return
         if (cards.selecting) {
             cards.toggle(s.id)
@@ -187,11 +252,7 @@ class AttendanceActivity : ListActivity() {
                     }
                 },
                 "Edit counts" to { editCounts(s) },
-                "Delete subject" to {
-                    confirm("Delete \"${s.name}\"? Its files and attendance are removed too.") {
-                        delete(setOf(s.id))
-                    }
-                }
+                "Delete subject" to { delete(setOf(s.id)) }
             )
         )
     }

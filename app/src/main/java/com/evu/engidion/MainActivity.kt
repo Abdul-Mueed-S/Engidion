@@ -11,6 +11,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.ChipGroup
@@ -46,6 +48,7 @@ class MainActivity : ListActivity() {
         closeDrawerOnBack()
 
         findViewById<RecyclerView>(R.id.list).adapter = adapter
+        applyLayout()
         search = findViewById(R.id.search)
         search.hint = "Search subjects"
         search.onTextChanged { refresh() }
@@ -85,6 +88,14 @@ class MainActivity : ListActivity() {
         findViewById<View>(R.id.chips).setPadding(0, 0, 0, 0)
     }
 
+    private fun applyLayout() {
+        val mode = HomeLayout.mode(this)
+        findViewById<RecyclerView>(R.id.list).layoutManager =
+            if (mode == "Grid") GridLayoutManager(this, 2) else LinearLayoutManager(this)
+        adapter.tile = mode == "Grid"
+        adapter.compact = mode == "Compact"
+    }
+
     private fun newSubject() {
         subjectDialog(null) { name, cat ->
             db.addSubject(name, cat)
@@ -110,6 +121,7 @@ class MainActivity : ListActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyLayout()
         drawer.closeDrawers()
         changed()
     }
@@ -119,6 +131,9 @@ class MainActivity : ListActivity() {
         buildDrawer()
         Shortcuts.publish(this)
         AttendanceWidget.refresh(this)
+        ClassAlerts.rescheduleAll(this)
+        WeeklyReview.schedule(this)
+        Ocr.sweep(this)
     }
 
     private fun buildDrawer() {
@@ -156,84 +171,37 @@ class MainActivity : ListActivity() {
             }
         }
 
-        items.addView(sectionLabel("Study"))
+        items.addView(sectionLabel("Plan"))
+        add(Icons.TODAY, "Today") { go(TodayActivity::class.java) }
+        add(Icons.CALENDAR, "Calendar") { go(CalendarActivity::class.java) }
+        add(Icons.CLOCK, "Timetable") { go(TimetableActivity::class.java) }
         add(Icons.TASKS, "Tasks") { go(TasksActivity::class.java) }
+        add(Icons.NOTE, "Assignments") { go(AssignmentsActivity::class.java) }
+
+        items.addView(sectionLabel("Track"))
         add(Icons.ATTENDANCE, "Attendance") { go(AttendanceActivity::class.java) }
+        add(Icons.SIGMA, "Marks and grades") { go(MarksActivity::class.java) }
+        add(Icons.TIMER, "Study timer") { go(StudyActivity::class.java) }
+        add(Icons.WAVE, "Weekly review") { go(WeeklyActivity::class.java) }
+
+        items.addView(sectionLabel("Library"))
+        add(Icons.SEARCH, "Search everything") { go(SearchActivity::class.java) }
         add(Icons.IMP, "Important") {
             startActivity(
                 Intent(this, SubjectActivity::class.java).putExtra("id", SubjectActivity.IMPORTANT)
             )
         }
-        items.addView(sectionLabel("App"))
-        add(Icons.MOVE_IN, "Move data here") { moveData() }
-        add(Icons.SETTINGS, "Settings") { go(SettingsActivity::class.java) }
-    }
-
-    /** Brings subjects of another semester into this one, keeping only what the user ticks. */
-    private fun moveData() {
-        val current = Semester.current(this)
-        val all = db.allSubjects()
-        val others = (1..Semester.COUNT).filter { sem -> sem != current && all.any { it.sem == sem } }
-        if (others.isEmpty()) {
-            toast("No other semester has subjects")
-            return
+        add(Icons.GRID, "Collections") { go(CollectionsActivity::class.java) }
+        Collections.all(this).forEach { collection ->
+            add(Icons.FOLDER, collection.name, indent = 20) {
+                startActivity(
+                    Intent(this, CollectionActivity::class.java).putExtra("id", collection.id)
+                )
+            }
         }
-        menuSheet(
-            "Move into Sem $current from",
-            others.map { from ->
-                "Sem $from  ·  ${all.count { it.sem == from }} subject(s)" to { pickSubjects(from, current) }
-            },
-            icon = { Icons.CAP }
-        )
-    }
 
-    private fun pickSubjects(from: Int, current: Int) {
-        val subjects = db.allSubjects().filter { it.sem == from }
-        val ticked = BooleanArray(subjects.size) { true }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Subjects to move from Sem $from")
-            .setMultiChoiceItems(subjects.map { it.name }.toTypedArray(), ticked) { _, which, on ->
-                ticked[which] = on
-            }
-            .setPositiveButton("Next") { _, _ ->
-                val chosen = subjects.filterIndexed { index, _ -> ticked[index] }
-                if (chosen.isEmpty()) toast("No subject chosen")
-                else pickCarry(from, current, chosen, chosen.size == subjects.size)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun pickCarry(from: Int, current: Int, chosen: List<Subject>, everything: Boolean) {
-        val labels = arrayOf(
-            "Subject categories", "File categories", "IMP marks", "Attendance records",
-            "Tasks (unticked stay in Sem $from)"
-        )
-        val ticked = BooleanArray(labels.size) { true }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Carry over (unticked are reset)")
-            .setMultiChoiceItems(labels, ticked) { _, which, on -> ticked[which] = on }
-            .setPositiveButton("Move") { _, _ ->
-                val carry = Carry(ticked[0], ticked[1], ticked[2], ticked[3], ticked[4])
-                db.carry(chosen.map { it.id }.toSet(), current, carry)
-                var tasks = 0
-                if (carry.tasks) {
-                    val names = chosen.map { it.name }.toSet()
-                    val taskDb = TaskDb.get(this)
-                    // Tasks without a subject move only when every subject moves
-                    taskDb.everything().filter {
-                        it.sem == from && (it.subject in names || (everything && it.subject.isEmpty()))
-                    }.forEach {
-                        taskDb.save(it.copy(sem = current))
-                        tasks++
-                    }
-                }
-                toast("Moved ${chosen.size} subject(s) and $tasks task(s)")
-                drawer.closeDrawers()
-                changed()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        items.addView(sectionLabel("App"))
+        add(Icons.SETTINGS, "Settings") { go(SettingsActivity::class.java) }
     }
 
     private fun sorted(list: List<Subject>) = when (Sorting.choice(this, "subjects", sorts)) {
@@ -276,9 +244,15 @@ class MainActivity : ListActivity() {
         adapter.submit(shown.map {
             val initials = it.name.split(" ").filter { word -> word.isNotBlank() }
                 .take(2).joinToString("") { word -> word.take(1).uppercase() }
-            val details = listOf(it.category, "${it.count} item(s)")
-                .filter { text -> text.isNotEmpty() }.joinToString("  ·  ")
-            Row(it.name, details, initials, id = it.id, selected = it.id in cards.selected)
+            val details = listOf(
+                if (HomeLayout.flag(this, "category", true)) it.category else "",
+                if (HomeLayout.flag(this, "count", true)) "${it.count} item(s)" else "",
+                if (HomeLayout.flag(this, "attendance", false)) "${Attendance.percent(it)} attended" else ""
+            ).filter { text -> text.isNotEmpty() }.joinToString("  ·  ")
+            Row(
+                it.name, details, initials, id = it.id, selected = it.id in cards.selected,
+                color = it.color.takeIf { c -> c != 0 }, icon = Icons.SUBJECT[it.icon]
+            )
         })
         cards.sync()
         findViewById<View>(R.id.empty).visibility =
@@ -299,18 +273,28 @@ class MainActivity : ListActivity() {
     private fun actions(ids: Set<Long>): List<Pair<String, () -> Unit>> = listOf(
         "Move to category" to { pickCategory(categories()) { setCategory(ids, it) } },
         "Move to semester" to { move("${ids.size} subject(s)", ids) },
-        "Delete" to {
-            confirm("Delete ${ids.size} subject(s) and everything in them?") { delete(ids) }
-        }
+        "Share subject pack" to { shareSubjects(ids) },
+        "Colour and icon" to {
+            val chosen = shown.filter { it.id in ids }
+            if (chosen.isNotEmpty()) pickLook(chosen) {
+                cards.selected.clear()
+                changed()
+            }
+        },
+        "Delete" to { delete(ids) }
     )
 
     private fun delete(ids: Set<Long>) {
         ids.forEach {
-            db.deleteSubject(it)
+            db.trashSubject(it)
             Shortcuts.remove(this, it)
         }
         cards.selected.clear()
         changed()
+        undoBar("Deleted ${ids.size} subject(s)") {
+            ids.forEach { db.restoreSubject(it) }
+            changed()
+        }
     }
 
     private fun open(position: Int) {
@@ -337,13 +321,11 @@ class MainActivity : ListActivity() {
                         changed()
                     }
                 },
+                "Colour and icon" to { pickLook(listOf(subject)) { changed() } },
+                "Share subject pack" to { shareSubjects(setOf(subject.id)) },
                 "Move to semester" to { move("\"${subject.name}\"", setOf(subject.id)) },
                 "Add to home screen" to { Shortcuts.pin(this, subject) },
-                "Delete" to {
-                    confirm("Delete \"${subject.name}\" and everything in it?") {
-                        delete(setOf(subject.id))
-                    }
-                }
+                "Delete" to { delete(setOf(subject.id)) }
             )
         )
     }

@@ -53,11 +53,36 @@ class SubjectActivity : ListActivity() {
             if (uris.isNotEmpty()) import(uris)
         }
 
+    private var replacing: Item? = null
+
+    private val pickReplacement =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val item = replacing
+            replacing = null
+            if (uri == null || item == null) return@registerForActivityResult
+            toast("Replacing…")
+            val app = applicationContext
+            thread {
+                val copied = Storage.copyIn(app, uri)
+                runOnUiThread {
+                    if (copied == null) {
+                        toast("Could not read that file")
+                    } else {
+                        db.replaceFile(item, copied.file.absolutePath, copied.mime, copied.hash)
+                        Ocr.sweep(this)
+                        refresh()
+                        toast("Replaced. The old file is under Version history")
+                    }
+                }
+            }
+        }
+
     private val takePhoto =
         registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
             val file = photoPath?.let { File(it) } ?: return@registerForActivityResult
             if (saved) {
                 db.addItem(subjectId, file.name, "file", file.absolutePath, "image/jpeg", addTo)
+                Ocr.sweep(this)
                 refresh()
             } else {
                 file.delete()
@@ -98,8 +123,12 @@ class SubjectActivity : ListActivity() {
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
             title = subject?.name ?: "Important"
             this.subtitle = if (subject == null) "All semesters"
-            else listOf("Sem ${subject.sem}", subject.category)
-                .filter { it.isNotEmpty() }.joinToString("  ·  ")
+            else listOf(
+                "Sem ${subject.sem}", subject.category,
+                TaskDb.get(this@SubjectActivity).everything()
+                    .count { it.subject == subject.name && it.kind == "Submission" && !it.done }
+                    .let { if (it > 0) "$it submission(s) pending" else "" }
+            ).filter { it.isNotEmpty() }.joinToString("  ·  ")
         }
         findViewById<RecyclerView>(R.id.list).adapter = adapter
         search = findViewById(R.id.search)
@@ -168,8 +197,10 @@ class SubjectActivity : ListActivity() {
                 refresh()
             }
         val query = search.text.toString().trim()
+        // Words inside scans and photos count as matches too
+        val inside = if (query.length >= 2) db.textHits(query) else emptySet()
         fun visible(item: Item) =
-            matchesType(item) && item.title.contains(query, ignoreCase = true)
+            matchesType(item) && (item.title.contains(query, ignoreCase = true) || item.id in inside)
 
         val rows = if (subjectId == IMPORTANT) importantRows(::visible) else subjectRows(::visible)
         adapter.submit(rows)
@@ -272,13 +303,111 @@ class SubjectActivity : ListActivity() {
         }
         actions.add("Remove from IMP" to { setImportant(false) })
         actions.add("Share" to { shareAll(items) })
-        actions.add("Delete" to {
-            confirm("Delete ${items.size} item(s)?") {
-                items.forEach { db.deleteItem(it) }
-                cards.done()
-            }
-        })
+        val pdfs = items.filter { it.mime == "application/pdf" }
+        if (pdfs.size >= 2) {
+            actions.add("Merge PDFs" to {
+                askText("Merged PDF", "Name", "Merged") { name ->
+                    buildPdf(pdfs.map { File(it.value) to null }, name)
+                    cards.done()
+                }
+            })
+        }
+        actions.add("Delete" to { trash(items) })
         return actions
+    }
+
+    private fun trash(items: List<Item>) {
+        items.forEach { db.trashItem(it.id) }
+        cards.done()
+        undoBar("Deleted ${items.size} item(s)") {
+            items.forEach { db.restoreItem(it.id) }
+            refresh()
+        }
+    }
+
+    private fun buildPdf(parts: List<Pair<File, List<Int>?>>, name: String) {
+        toast("Building PDF…")
+        val app = applicationContext
+        val id = subjectId
+        val unit = addTo
+        thread {
+            val out = Storage.newFile(app, "$name.pdf")
+            val hash = try {
+                PdfTools.build(parts, out)
+                Storage.hashOf(out)
+            } catch (e: Throwable) {
+                out.delete()
+                out.parentFile?.delete()
+                null
+            }
+            runOnUiThread {
+                if (hash == null) {
+                    toast("Could not build the PDF")
+                } else {
+                    val newId = db.addItem(id, "$name.pdf", "file", out.absolutePath, "application/pdf", unit)
+                    db.setHash(newId, hash)
+                    Ocr.sweep(this)
+                    refresh()
+                    toast("PDF saved")
+                }
+            }
+        }
+    }
+
+    private fun pickPages(item: Item) {
+        val file = File(item.value)
+        val count = try {
+            PdfTools.pageCount(file)
+        } catch (e: Exception) {
+            toast("This PDF cannot be read")
+            return
+        }
+        formDialog("Pick pages ($count in this PDF)", listOf(Field("e.g. 1-3, 5, 2"))) { values ->
+            val pages = PdfTools.parse(values[0], count)
+            if (pages == null) toast("Use page numbers from 1 to $count, like 1-3, 5")
+            else buildPdf(listOf(file to pages), "${item.title.removeSuffix(".pdf")} (pages)")
+        }
+    }
+
+    private fun history(item: Item) {
+        val versions = db.versions(item.id)
+        if (versions.isEmpty()) {
+            toast("No older versions yet")
+            return
+        }
+        menuSheet(
+            "Versions of ${item.title}",
+            versions.map { v -> "Older version, ${formatWhen(v.time)}" to { versionOptions(item, v) } },
+            icon = { Icons.CLOCK }
+        )
+    }
+
+    private fun versionOptions(item: Item, version: Version) {
+        menuSheet(
+            "Older version",
+            listOf(
+                "Open" to {
+                    val intent = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uriFor(File(version.path)), version.mime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    try {
+                        startActivity(intent)
+                    } catch (e: ActivityNotFoundException) {
+                        toast("No app installed to open this")
+                    }
+                },
+                "Make current" to {
+                    db.restoreVersion(item, version)
+                    Ocr.sweep(this)
+                    refresh()
+                },
+                "Delete version" to {
+                    db.deleteVersion(version)
+                    refresh()
+                }
+            ),
+            icon = { listOf(Icons.FILE, Icons.UNDO, Icons.DELETE)[it] }
+        )
     }
 
     private fun shareAll(items: List<Item>) {
@@ -350,29 +479,36 @@ class SubjectActivity : ListActivity() {
         val unit = addTo
         thread {
             val failed = uris.count { !Storage.import(app, id, it, unit) }
+            val duplicates = Storage.takeSkipped()
             runOnUiThread {
                 refresh()
                 if (failed > 0) toast("$failed file(s) could not be imported")
+                else if (duplicates > 0) {
+                    toast("$duplicates file(s) already here, so they were not added again")
+                }
             }
         }
     }
 
     private fun addLink() {
-        askText("Add link", "Paste URL") { raw ->
-            val url = if (raw.contains("://")) raw else "https://$raw"
-            askText("Name this link", "e.g. Assignment form", url) { title ->
-                db.addItem(subjectId, title, "link", url, "link", addTo)
-                refresh()
-            }
+        formDialog(
+            "Add link", listOf(Field("Paste URL"), Field("Name (optional)")),
+            draft = "link:$subjectId"
+        ) { values ->
+            val url = if (values[0].contains("://")) values[0] else "https://${values[0]}"
+            db.addItem(subjectId, values[1].ifEmpty { url }, "link", url, "link", addTo)
+            refresh()
         }
     }
 
     private fun addNote() {
-        askText("Quick note", "Title") { title ->
-            askText(title, "Note") { text ->
-                Storage.saveNote(this, subjectId, title, text, addTo)
-                refresh()
-            }
+        formDialog(
+            "Quick note", listOf(Field("Title"), Field("Note", multiline = true)),
+            draft = "note:$subjectId"
+        ) { values ->
+            Storage.saveNote(this, subjectId, values[0], values[1], addTo)
+            Ocr.sweep(this)
+            refresh()
         }
     }
 
@@ -416,26 +552,31 @@ class SubjectActivity : ListActivity() {
             return
         }
         val imp = if (item.fav) "Remove from IMP" else "Mark as IMP"
+        val extra = mutableListOf<Pair<String, () -> Unit>>()
+        if (item.type == "file") {
+            extra.add("Replace with new version" to {
+                replacing = item
+                pickReplacement.launch(arrayOf("*/*"))
+            })
+            extra.add("Version history" to { history(item) })
+        }
+        if (item.mime == "application/pdf") extra.add("Pick pages…" to { pickPages(item) })
         menuSheet(
             item.title,
-            listOf(
+            listOf<Pair<String, () -> Unit>>(
                 imp to {
                     db.setFav(item.id, !item.fav)
                     refresh()
                 },
-                "Share" to { share(item) },
+                "Share" to { share(item) }
+            ) + extra + listOf<Pair<String, () -> Unit>>(
                 "Rename" to {
                     askText("Rename", "Name", item.title) {
                         db.renameItem(item.id, it)
                         refresh()
                     }
                 },
-                "Delete" to {
-                    confirm("Delete \"${item.title}\"?") {
-                        db.deleteItem(item)
-                        refresh()
-                    }
-                }
+                "Delete" to { trash(listOf(item)) }
             )
         )
     }

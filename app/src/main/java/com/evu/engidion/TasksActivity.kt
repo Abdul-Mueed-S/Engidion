@@ -49,7 +49,7 @@ class TasksActivity : ListActivity() {
             "tasks", "order_tasks",
             allIds = { sorted(db.all()).map { it.id } },
             chips = { findViewById(R.id.chips) },
-            onDrop = { ids, chip -> setDone(ids, chip == "Done") }
+            onDrop = { ids, chip -> if (chip == "Done") setDone(ids, true) else if (chip == "Upcoming") setDone(ids, false) }
         )
         addSortButton("tasks", sorts, ::refresh)
         findViewById<MaterialToolbar>(R.id.toolbar).menu.add("Allow exact reminder times")
@@ -83,11 +83,20 @@ class TasksActivity : ListActivity() {
     }
 
     private fun refresh() {
-        findViewById<ChipGroup>(R.id.chips).show(listOf("Upcoming", "Done"), filter) {
+        findViewById<ChipGroup>(R.id.chips).show(
+            listOf("Upcoming", "Submissions", "Tests", "Done"), filter
+        ) {
             filter = it
             refresh()
         }
-        shown = sorted(db.all()).filter { it.done == (filter == "Done") }
+        shown = sorted(db.all()).filter {
+            when (filter) {
+                "Done" -> it.done
+                "Submissions" -> !it.done && it.kind == "Submission"
+                "Tests" -> !it.done && it.kind == "Test"
+                else -> !it.done
+            }
+        }
         val now = System.currentTimeMillis()
         adapter.submit(shown.map { task ->
             val due = task.nextDue()
@@ -99,6 +108,7 @@ class TasksActivity : ListActivity() {
                     7 -> "Weekly"
                     else -> null
                 },
+                task.kind.ifEmpty { null },
                 task.subject.ifEmpty { null }
             )
             Row(
@@ -133,10 +143,17 @@ class TasksActivity : ListActivity() {
     private fun delete(ids: Set<Long>) {
         ids.forEach {
             Reminders.cancel(this, it)
-            db.delete(it)
+            db.trash(it)
         }
         cards.selected.clear()
         changed()
+        undoBar("Deleted ${ids.size} task(s)") {
+            ids.forEach {
+                db.restore(it)
+                db.get(it)?.let { task -> Reminders.schedule(this, task) }
+            }
+            changed()
+        }
     }
 
     private fun moveToSemester(ids: Set<Long>) {
@@ -157,7 +174,7 @@ class TasksActivity : ListActivity() {
         "Mark done" to { setDone(ids, true) },
         "Mark not done" to { setDone(ids, false) },
         "Move to semester" to { moveToSemester(ids) },
-        "Delete" to { confirm("Delete ${ids.size} task(s)?") { delete(ids) } }
+        "Delete" to { delete(ids) }
     )
 
     private fun options(position: Int) {
@@ -172,9 +189,7 @@ class TasksActivity : ListActivity() {
             listOf(
                 toggle to { setDone(setOf(task.id), !task.done) },
                 "Edit" to { edit(task) },
-                "Delete" to {
-                    confirm("Delete \"${task.title}\"?") { delete(setOf(task.id)) }
-                }
+                "Delete" to { delete(setOf(task.id)) }
             )
         )
     }
@@ -191,9 +206,13 @@ class TasksActivity : ListActivity() {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        var lead = task?.lead ?: 0
-        var every = task?.every ?: 0
-        var subject = task?.subject ?: ""
+        // An unfinished new task is kept: title, note, time, reminder, repeat and subject
+        val draft = if (task == null) Drafts.get(this, "task") else null
+        if (draft != null && draft.size == 7) draft[2].toLongOrNull()?.let { time.timeInMillis = it }
+        var lead = draft?.get(3)?.toIntOrNull() ?: task?.lead ?: 0
+        var every = draft?.get(4)?.toIntOrNull() ?: task?.every ?: 0
+        var subject = draft?.get(5) ?: task?.subject ?: ""
+        var kind = draft?.get(6) ?: task?.kind ?: ""
 
         val leads = linkedMapOf(
             "At the time" to 0, "10 minutes before" to 10,
@@ -203,11 +222,11 @@ class TasksActivity : ListActivity() {
 
         val title = EditText(this).apply {
             hint = "Title, e.g. Submit lab record"
-            setText(task?.title ?: "")
+            setText(draft?.get(0) ?: task?.title ?: "")
         }
         val note = EditText(this).apply {
             hint = "Note (optional)"
-            setText(task?.note ?: "")
+            setText(draft?.get(1) ?: task?.note ?: "")
         }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -267,6 +286,12 @@ class TasksActivity : ListActivity() {
                 view.text = it
             }
         }
+        button({ "Type: " + kind.ifEmpty { "None" } }) { view ->
+            choose(listOf("None", "Submission", "Test")) {
+                kind = if (it == "None") "" else it
+                view.text = "Type: $it"
+            }
+        }
         button({ "Subject: " + subject.ifEmpty { "None" } }) { view ->
             choose(listOf("None") + Db.get(this).subjects().map { it.name }) {
                 subject = if (it == "None") "" else it
@@ -274,18 +299,31 @@ class TasksActivity : ListActivity() {
             }
         }
 
-        MaterialAlertDialogBuilder(this)
+        var finished = false
+        val builder = MaterialAlertDialogBuilder(this)
             .setTitle(if (task == null) "New task" else "Edit task")
             .setView(ScrollView(this).apply { addView(form) })
+            .setOnDismissListener {
+                if (!finished && task == null) {
+                    val values = listOf(
+                        title.text.toString(), note.text.toString(), "${time.timeInMillis}",
+                        "$lead", "$every", subject, kind
+                    )
+                    Drafts.put(this, "task", values, listOf(values[0], values[1]))
+                    if (values[0].isNotBlank() || values[1].isNotBlank()) toast("Draft kept")
+                }
+            }
             .setPositiveButton("Save") { _, _ ->
                 val name = title.text.toString().trim()
                 if (name.isEmpty()) {
                     toast("A title is needed")
                     return@setPositiveButton
                 }
+                finished = true
+                if (task == null) Drafts.clear(this, "task")
                 val draft = Task(
                     task?.id ?: 0L, name, note.text.toString().trim(), subject,
-                    time.timeInMillis, lead, every, false
+                    time.timeInMillis, lead, every, false, task?.sem ?: 0, kind
                 )
                 val saved = draft.copy(id = db.save(draft))
                 Reminders.schedule(this, saved)
@@ -295,6 +333,13 @@ class TasksActivity : ListActivity() {
                 changed()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+        if (task == null) {
+            builder.setNeutralButton("Discard") { _, _ ->
+                finished = true
+                Drafts.clear(this, "task")
+            }
+        }
+        builder.show()
+        if (draft != null && draft[0].isNotBlank()) toast("Draft restored")
     }
 }

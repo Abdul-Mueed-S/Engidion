@@ -12,8 +12,8 @@ android {
         applicationId = "com.evu.engidion"
         minSdk = 24
         targetSdk = 37
-        versionCode = 10
-        versionName = "2.17.40"
+        versionCode = 12
+        versionName = "2.37.55"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,8 +34,9 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.recyclerview)
-    implementation(libs.material)
     implementation(libs.mlkit.document.scanner)
+    implementation(libs.material)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.androidx.work)
     implementation(libs.androidx.documentfile)
     testImplementation(libs.junit)

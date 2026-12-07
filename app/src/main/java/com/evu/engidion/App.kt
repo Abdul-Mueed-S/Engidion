@@ -22,9 +22,15 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Things deleted more than 30 days ago go for good
+        kotlin.concurrent.thread {
+            val cutoff = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+            Db.get(this).purgeTrash(cutoff)
+            TaskDb.get(this).purgeTrash(cutoff)
+        }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, state: Bundle?) {
-                if (activity is ShareActivity || activity.javaClass.`package`?.name != packageName) return
+                if (activity is ShareActivity || activity is CaptureActivity || activity.javaClass.`package`?.name != packageName) return
                 apply(activity)
                 versions[activity] = AppPrefs.version(activity)
             }

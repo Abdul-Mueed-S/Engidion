@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +19,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.app.Activity
+import com.google.android.material.snackbar.Snackbar
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -45,7 +48,9 @@ data class Row(
     val label: String = "",
     val id: Long = 0L,
     val important: Boolean = false,
-    val selected: Boolean = false
+    val selected: Boolean = false,
+    val color: Int? = null,
+    val icon: String? = null
 )
 
 class RowAdapter(
@@ -61,6 +66,10 @@ class RowAdapter(
     /** What holding a card does, when it differs from the ⋯ button. */
     var onHold: ((Int) -> Unit)? = null
 
+    /** Square tiles for a grid, or slim one-line rows. */
+    var tile = false
+    var compact = false
+
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val section: TextView = view.findViewById(R.id.section)
         val card: View = view.findViewById(R.id.card)
@@ -73,6 +82,11 @@ class RowAdapter(
         val trailing: TextView = view.findViewById(R.id.trailing)
         val toggle: MaterialSwitch = view.findViewById(R.id.toggle)
         val divider: View = view.findViewById(R.id.divider)
+        val inner: View = (card as ViewGroup).getChildAt(0)
+        val badgeText = badge.textColors
+        val padding = intArrayOf(
+            inner.paddingLeft, inner.paddingTop, inner.paddingRight, inner.paddingBottom
+        )
     }
 
     fun submit(newRows: List<Row>) {
@@ -88,8 +102,11 @@ class RowAdapter(
         notifyItemMoved(from, to)
     }
 
+    override fun getItemViewType(position: Int) = if (tile) 1 else 0
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(
-        LayoutInflater.from(parent.context).inflate(R.layout.item_row, parent, false)
+        LayoutInflater.from(parent.context)
+            .inflate(if (viewType == 1) R.layout.item_tile else R.layout.item_row, parent, false)
     )
 
     override fun getItemCount() = rows.size
@@ -113,16 +130,45 @@ class RowAdapter(
             else -> R.drawable.bg_group_middle
         }
         holder.card.background = outlined(holder.card, corners, row)
-        val gap = if (row.grouped) 0 else (5 * holder.card.resources.displayMetrics.density).toInt()
+        val density = holder.card.resources.displayMetrics.density
+        val slim = compact && !tile
+        val gap = if (row.grouped) 0 else ((if (slim) 2 else 5) * density).toInt()
         (holder.card.layoutParams as ViewGroup.MarginLayoutParams).apply {
             topMargin = gap
             bottomMargin = gap
         }
         holder.divider.showIf(row.grouped && !last)
 
-        holder.leading.showIf(row.badge.isNotEmpty())
-        holder.badge.text = row.badge
+        if (!tile) {
+            val p = holder.padding
+            val shrink = if (slim) (p[1] * 0.45f).toInt() else 0
+            holder.inner.setPadding(p[0], p[1] - shrink, p[2], p[3] - shrink)
+            holder.inner.minimumHeight = ((if (slim) 40 else 56) * density).toInt()
+            holder.leading.layoutParams = holder.leading.layoutParams.apply {
+                width = ((if (slim) 32 else 44) * density).toInt()
+                height = width
+            }
+        }
+        holder.leading.showIf(row.badge.isNotEmpty() || row.icon != null)
+        holder.badge.text = if (row.icon != null) "" else row.badge
+        holder.badge.setBackgroundResource(R.drawable.bg_badge)
+        val tint = row.color
+        if (tint != null) {
+            (holder.badge.background.mutate() as? GradientDrawable)?.setColor(tint)
+            holder.badge.setTextColor(
+                if (ColorUtils.calculateLuminance(tint) > 0.55) Color.BLACK else Color.WHITE
+            )
+        } else {
+            holder.badge.setTextColor(holder.badgeText)
+        }
         Thumbs.load(holder.thumb, row.path, row.mime)
+        val inset = (holder.leading.layoutParams.width * 0.22f).toInt()
+        if (row.icon != null && row.path == null) {
+            holder.thumb.setPadding(inset, inset, inset, inset)
+            holder.thumb.setImageDrawable(LineIcon(row.icon, holder.badge.currentTextColor))
+        } else {
+            holder.thumb.setPadding(0, 0, 0, 0)
+        }
         holder.dot.showIf(row.dot != null)
         row.dot?.let { color ->
             holder.dot.background = GradientDrawable().apply {
@@ -133,7 +179,7 @@ class RowAdapter(
         }
 
         holder.title.text = row.title
-        holder.subtitle.showIf(row.subtitle.isNotEmpty())
+        holder.subtitle.showIf(row.subtitle.isNotEmpty() && !slim)
         holder.subtitle.text = row.subtitle
 
         holder.toggle.showIf(row.trailing == Trailing.SWITCH)
@@ -217,31 +263,104 @@ private fun Context.padded(vararg views: View) = LinearLayout(this).apply {
     views.forEach { addView(it) }
 }
 
-fun Context.askText(title: String, hint: String, initial: String = "", onOk: (String) -> Unit) {
-    val input = EditText(this).apply {
-        this.hint = hint
-        setText(initial)
+/** Unfinished input, kept until the user saves it or throws it away. */
+object Drafts {
+    private const val SEP = "\u001F"
+
+    private fun prefs(c: Context) = c.getSharedPreferences("drafts", Context.MODE_PRIVATE)
+
+    fun get(c: Context, key: String): List<String>? =
+        prefs(c).getString(key, null)?.split(SEP)
+
+    /** Nothing is kept when none of [content] has any text. */
+    fun put(c: Context, key: String, values: List<String>, content: List<String> = values) {
+        if (content.all { it.isBlank() }) clear(c, key)
+        else prefs(c).edit().putString(key, values.joinToString(SEP)).apply()
+    }
+
+    fun clear(c: Context, key: String) = prefs(c).edit().remove(key).apply()
+}
+
+class Field(val hint: String, val initial: String = "", val multiline: Boolean = false)
+
+private fun Context.editField(field: Field, text: String) = EditText(this).apply {
+    hint = field.hint
+    setText(text)
+    if (field.multiline) {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        minLines = 4
+        gravity = Gravity.TOP or Gravity.START
+    } else {
         setSingleLine()
     }
-    MaterialAlertDialogBuilder(this)
-        .setTitle(title)
-        .setView(padded(input))
-        .setPositiveButton("Save") { _, _ ->
-            val text = input.text.toString().trim()
-            if (text.isNotEmpty()) onOk(text)
-        }
-        .setNegativeButton("Cancel", null)
-        .show()
 }
+
+/**
+ * A form of text fields. The first field is required.
+ * With a [draft] key, what was typed is kept when the dialog is closed without saving.
+ */
+fun Context.formDialog(
+    title: String,
+    fields: List<Field>,
+    draft: String? = null,
+    onClose: () -> Unit = {},
+    onOk: (List<String>) -> Unit
+) {
+    val saved = draft?.let { Drafts.get(this, it) }?.takeIf { it.size == fields.size }
+    val inputs = fields.mapIndexed { i, field -> editField(field, saved?.get(i) ?: field.initial) }
+    var finished = false
+    val builder = MaterialAlertDialogBuilder(this)
+        .setTitle(title)
+        .setView(padded(*inputs.toTypedArray()))
+        .setPositiveButton("Save", null)
+        .setNegativeButton("Cancel", null)
+        .setOnDismissListener {
+            if (!finished && draft != null) {
+                val values = inputs.map { it.text.toString() }
+                Drafts.put(this, draft, values)
+                if (values.any { it.isNotBlank() }) toast("Draft kept")
+            }
+            onClose()
+        }
+    if (draft != null) {
+        builder.setNeutralButton("Discard") { _, _ ->
+            finished = true
+            Drafts.clear(this, draft)
+        }
+    }
+    val dialog = builder.show()
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val values = inputs.map { it.text.toString().trim() }
+        if (values.first().isEmpty()) {
+            inputs.first().error = "Required"
+        } else {
+            finished = true
+            if (draft != null) Drafts.clear(this, draft)
+            dialog.dismiss()
+            onOk(values)
+        }
+    }
+    if (saved != null && saved.any { it.isNotBlank() }) toast("Draft restored")
+}
+
+fun Context.askText(
+    title: String,
+    hint: String,
+    initial: String = "",
+    draft: String? = null,
+    onOk: (String) -> Unit
+) = formDialog(title, listOf(Field(hint, initial)), draft) { onOk(it.first()) }
 
 fun Context.subjectDialog(
     subject: Subject?,
     onCancel: () -> Unit = {},
     onSave: (name: String, category: String) -> Unit
 ) {
+    val draft = if (subject == null) Drafts.get(this, "subject") else null
     val name = EditText(this).apply {
         hint = "Subject name"
-        setText(subject?.name ?: "")
+        setText(draft?.getOrNull(0) ?: subject?.name ?: "")
         setSingleLine()
     }
     // Only categories the user has made
@@ -251,24 +370,56 @@ fun Context.subjectDialog(
         hint = "Category (optional)"
         inputType = InputType.TYPE_CLASS_TEXT
         threshold = 0
-        setText(subject?.category ?: "")
+        setText(draft?.getOrNull(1) ?: subject?.category ?: "")
         setAdapter(ArrayAdapter(context, android.R.layout.simple_dropdown_item_1line, categories))
         setOnClickListener { showDropDown() }
     }
-    MaterialAlertDialogBuilder(this)
+    var finished = false
+    val builder = MaterialAlertDialogBuilder(this)
         .setTitle(if (subject == null) "New subject" else "Edit subject")
         .setView(padded(name, category))
         .setPositiveButton("Save") { _, _ ->
             val text = name.text.toString().trim()
-            if (text.isEmpty()) onCancel()
-            else onSave(
-                text,
-                category.text.toString().trim().takeIf { it != ALL_CHIP && it != NEW_CHIP }.orEmpty()
-            )
+            if (text.isEmpty()) {
+                onCancel()
+            } else {
+                finished = true
+                if (subject == null) Drafts.clear(this, "subject")
+                onSave(
+                    text,
+                    category.text.toString().trim()
+                        .takeIf { it != ALL_CHIP && it != NEW_CHIP }.orEmpty()
+                )
+            }
         }
         .setNegativeButton("Cancel") { _, _ -> onCancel() }
         .setOnCancelListener { onCancel() }
-        .show()
+        .setOnDismissListener {
+            if (!finished && subject == null) {
+                val values = listOf(name.text.toString(), category.text.toString())
+                Drafts.put(this, "subject", values, listOf(values[0]))
+                if (values[0].isNotBlank()) toast("Draft kept")
+            }
+        }
+    if (subject == null) {
+        builder.setNeutralButton("Discard") { _, _ ->
+            finished = true
+            Drafts.clear(this, "subject")
+            onCancel()
+        }
+    }
+    builder.show()
+    if (draft != null && draft[0].isNotBlank()) toast("Draft restored")
+}
+
+/** A bar at the bottom that lets the user take a delete back. */
+fun Activity.undoBar(message: String, onUndo: () -> Unit) {
+    val root = findViewById<View>(android.R.id.content)
+    val bar = Snackbar.make(root, message, Snackbar.LENGTH_LONG).setAction("Undo") { onUndo() }
+    val bottom = ViewCompat.getRootWindowInsets(root)
+        ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
+    (bar.view.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = bottom
+    bar.show()
 }
 
 fun Context.confirm(message: String, onYes: () -> Unit) {

@@ -80,8 +80,17 @@ object Backup {
                 (if (withAttendance) db.log(subject.id) else emptyList()).forEach {
                     log.put(JSONObject().put("time", it.time).put("present", it.present))
                 }
+                val slots = JSONArray()
+                db.slots().filter { it.subjectId == subject.id }.forEach {
+                    slots.put(
+                        JSONObject().put("day", it.day).put("start", it.start).put("end", it.end)
+                    )
+                }
                 subjects.put(
                     JSONObject()
+                        .put("color", subject.color)
+                        .put("icon", subject.icon)
+                        .put("slots", slots)
                         .put("name", subject.name)
                         .put("category", subject.category)
                         .put("sem", subject.sem)
@@ -107,6 +116,7 @@ object Backup {
                         .put("every", it.every)
                         .put("done", it.done)
                         .put("sem", it.sem)
+                        .put("kind", it.kind)
                         .put("order", taskPlaces[it.id])
                 )
             }
@@ -123,8 +133,7 @@ object Backup {
 
     /**
      * Merges the backup into the app, or replaces everything when [replace] is true.
-     * Only what [pick] ticks is brought in. Subjects and items change in one transaction,
-     * so a failure leaves them as they were.
+     * Subjects and items change in one transaction, so a failure leaves them as they were.
      */
     fun restore(context: Context, uri: Uri, replace: Boolean, pick: Selection? = null): Int {
         val temp = File(context.cacheDir, "restore").apply {
@@ -156,6 +165,8 @@ object Backup {
             val tasks = taskData?.let { JSONArray(it) }
 
             val db = Db.get(context)
+            // Deleted things are gone too when everything is replaced
+            if (replace) db.emptyTrash()
             val oldSubjects = if (replace) db.allSubjects() else emptyList()
             val oldFiles = oldSubjects.flatMap { db.items(it.id) }
                 .filter { it.type == "file" }
@@ -166,6 +177,8 @@ object Backup {
 
             val added = db.transaction {
                 if (replace) {
+                    db.writableDatabase.delete("ocr", null, null)
+                    db.writableDatabase.delete("timetable", null, null)
                     db.writableDatabase.delete("items", null, null)
                     db.writableDatabase.delete("attendance_log", null, null)
                     db.writableDatabase.delete("subjects", null, null)
@@ -181,6 +194,16 @@ object Backup {
                     val id = existing?.id ?: db.addSubject(name, s.getString("category"), sem)
                     // Subjects already here keep their current place
                     if (existing == null && s.has("order")) subjectOrder.add(s.getInt("order") to id)
+                    if (existing == null) {
+                        if (s.optInt("color") != 0) db.setColor(id, s.getInt("color"))
+                        if (s.optString("icon").isNotEmpty()) db.setIcon(id, s.getString("icon"))
+                        s.optJSONArray("slots")?.let { slots ->
+                            for (k in 0 until slots.length()) {
+                                val slot = slots.getJSONObject(k)
+                                db.addSlot(id, slot.getInt("day"), slot.getInt("start"), slot.getInt("end"))
+                            }
+                        }
+                    }
                     if ((existing == null || existing.held == 0) && pick?.attendance != false) {
                         db.setAttendance(id, s.optInt("attended"), s.optInt("held"))
                         val log = s.optJSONArray("log")
@@ -241,6 +264,8 @@ object Backup {
                 editor.apply()
             }
             if (tasks != null) restoreTasks(context, tasks, replace, pick)
+            ClassAlerts.rescheduleAll(context)
+            Ocr.sweep(context)
             return added
         } finally {
             temp.deleteRecursively()
@@ -250,6 +275,7 @@ object Backup {
     private fun restoreTasks(context: Context, tasks: JSONArray, replace: Boolean, pick: Selection?) {
         val db = TaskDb.get(context)
         if (replace) {
+            db.purgeTrash(Long.MAX_VALUE)
             db.everything().forEach {
                 Reminders.cancel(context, it.id)
                 db.delete(it.id)
@@ -263,7 +289,7 @@ object Backup {
             val task = Task(
                 0L, o.getString("title"), o.optString("note"), o.optString("subject"),
                 o.getLong("due"), o.optInt("lead"), o.optInt("every"), o.optBoolean("done"),
-                o.optInt("sem", 1)
+                o.optInt("sem", 1), o.optString("kind")
             )
             if (Triple(task.title, task.due, task.sem) !in present) {
                 val id = db.save(task)

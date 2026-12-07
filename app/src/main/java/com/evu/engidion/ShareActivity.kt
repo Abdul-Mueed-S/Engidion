@@ -17,10 +17,23 @@ class ShareActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A subject pack from another Engidion goes through the import preview
+        val shared = sharedUris()
+        if (shared.size == 1 && isPack(shared[0])) {
+            startImport(shared[0], "from a shared subject", onDone = { finish() }, onCancel = { finish() })
+            return
+        }
         val direct = Shortcuts.subjectId(
             intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)
         )
         if (direct != null && db.subject(direct) != null) chooseCategory(direct) else choose()
+    }
+
+    private fun isPack(uri: Uri): Boolean = try {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { it.moveToFirst() && it.getString(0)?.endsWith(".engidion", true) == true } ?: false
+    } catch (e: Exception) {
+        false
     }
 
     private fun choose() {
@@ -111,7 +124,9 @@ class ShareActivity : AppCompatActivity() {
                 else -> 0
             }
             db.touchSubject(subjectId)
+            val duplicates = Storage.takeSkipped()
             runOnUiThread {
+                if (duplicates > 0) toast("$duplicates file(s) were already in this subject")
                 val total = if (uris.isNotEmpty()) uris.size else 1
                 val place = listOf(db.subject(subjectId)?.name, unit.ifEmpty { null }).filterNotNull().joinToString(" · ")
                 toast(if (saved == total) "Saved to $place" else "Saved $saved of $total to $place")

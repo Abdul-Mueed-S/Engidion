@@ -6,10 +6,11 @@ import android.content.DialogInterface
 import android.graphics.Color
 import android.net.Uri
 import android.text.SpannableString
+import android.text.TextUtils
 import android.text.format.Formatter
 import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
@@ -118,39 +119,41 @@ object Transfer {
     }
 }
 
-/** A dialog with tick boxes for every group, a live summary and the global options. */
+/**
+ * Tick boxes for everything that can be exported or imported.
+ * Semesters fold away, rows are one line, and the options sit in one strip at the bottom.
+ */
 fun Context.selectDialog(
     title: String,
     groups: List<Group>,
     okLabel: String,
     replaceLabel: String? = null,
+    onCancel: () -> Unit = {},
     onOk: (Selection, Boolean) -> Unit
 ) {
-    val pad = (20 * resources.displayMetrics.density).toInt()
+    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     val muted = MaterialColors.getColor(
         this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY
     )
-    val accent = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, Color.GRAY)
 
     val column = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(pad, 0, pad, pad / 2)
+        setPadding(dp(16), 0, dp(16), dp(4))
     }
     val summary = TextView(this).apply {
         setTextColor(muted)
-        setPadding(0, 0, 0, pad / 2)
+        textSize = 13f
+        setPadding(dp(4), 0, 0, dp(6))
     }
     val files = CheckBox(this).apply {
         text = "Files and links"
         isChecked = true
     }
     val attendance = CheckBox(this).apply {
-        text = "Attendance records"
+        text = "Attendance"
         isChecked = true
     }
     column.addView(summary)
-    column.addView(files)
-    column.addView(attendance)
 
     val boxes = LinkedHashMap<CheckBox, Choice>()
     var positive: Button? = null
@@ -167,54 +170,103 @@ fun Context.selectDialog(
         positive?.isEnabled = chosen.isNotEmpty()
     }
     files.setOnCheckedChangeListener { _, _ -> update() }
+    attendance.setOnCheckedChangeListener { _, _ -> update() }
 
+    val openAtStart = groups.size == 1
     groups.forEach { group ->
         val mine = mutableListOf<CheckBox>()
+        var bulk = false
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (openAtStart) View.VISIBLE else View.GONE
+        }
+        val master = CheckBox(this).apply { isChecked = true }
+        val arrow = TextView(this).apply {
+            text = if (openAtStart) "⌃" else "⌄"
+            textSize = 18f
+            setTextColor(muted)
+        }
+        val count = group.choices.count { it.kind == 's' }
+        val tasks = group.choices.sumOf { it.tasks }
+        val label = TextView(this).apply {
+            text = group.title + "   " + listOfNotNull(
+                if (count > 0) "$count subject(s)" else null,
+                if (tasks > 0) "$tasks task(s)" else null
+            ).joinToString(" · ")
+            textSize = 15f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, pad / 2, 0, 0)
-        }
-        header.addView(TextView(this).apply {
-            text = group.title
-            setTextColor(muted)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(TextView(this).apply {
-            text = "All / none"
-            setTextColor(accent)
-            setPadding(pad / 2, pad / 2, 0, pad / 2)
+            addView(master)
+            addView(label)
+            addView(arrow)
+            setPadding(0, 0, dp(6), 0)
             setOnClickListener {
-                val all = mine.all { it.isChecked }
-                mine.forEach { it.isChecked = !all }
+                val open = body.visibility != View.VISIBLE
+                body.visibility = if (open) View.VISIBLE else View.GONE
+                arrow.text = if (open) "⌃" else "⌄"
             }
-        })
-        column.addView(header)
+        }
+        master.setOnCheckedChangeListener { _, on ->
+            if (!bulk) {
+                bulk = true
+                mine.forEach { it.isChecked = on }
+                bulk = false
+                update()
+            }
+        }
         group.choices.forEach { choice ->
-            val label = SpannableString(
-                if (choice.detail.isEmpty()) choice.title else "${choice.title}\n${choice.detail}"
+            val short = if (choice.kind == 's') "${choice.items}" else "${choice.tasks}"
+            val text = SpannableString("${choice.title}   $short")
+            text.setSpan(
+                ForegroundColorSpan(muted), choice.title.length, text.length, 0
             )
-            if (choice.detail.isNotEmpty()) {
-                val start = choice.title.length + 1
-                label.setSpan(RelativeSizeSpan(0.82f), start, label.length, 0)
-                label.setSpan(ForegroundColorSpan(muted), start, label.length, 0)
-            }
             val box = CheckBox(this).apply {
-                text = label
+                this.text = text
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                textSize = 14f
                 isChecked = true
-                setOnCheckedChangeListener { _, _ -> update() }
+                setPadding(dp(4), 0, 0, 0)
+                setOnCheckedChangeListener { _, _ ->
+                    if (!bulk) {
+                        bulk = true
+                        master.isChecked = mine.all { it.isChecked }
+                        bulk = false
+                    }
+                    update()
+                }
             }
             boxes[box] = choice
             mine.add(box)
-            column.addView(box)
+            body.addView(box, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(28) })
         }
+        column.addView(header)
+        column.addView(body)
     }
 
+    // One strip for what each subject carries
+    column.addView(View(this).apply {
+        setBackgroundColor(muted)
+        alpha = 0.25f
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+        topMargin = dp(8)
+        bottomMargin = dp(2)
+    })
+    column.addView(LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        addView(files, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(attendance, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    })
+
     val replace = replaceLabel?.let { text ->
-        CheckBox(this).apply { this.text = text }.also {
-            it.setPadding(0, pad / 2, 0, 0)
-            column.addView(it)
-        }
+        CheckBox(this).apply { this.text = text }.also { column.addView(it) }
     }
 
     val dialog = MaterialAlertDialogBuilder(this)
@@ -232,14 +284,17 @@ fun Context.selectDialog(
                 replace?.isChecked == true
             )
         }
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton("Cancel") { _, _ -> onCancel() }
+        .setOnCancelListener { onCancel() }
         .show()
     positive = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
     update()
 }
 
 /** Reads a backup, shows what is in it, and imports only what the user ticks. */
-fun AppCompatActivity.startImport(uri: Uri, source: String, onDone: () -> Unit = {}) {
+fun AppCompatActivity.startImport(
+    uri: Uri, source: String, onDone: () -> Unit = {}, onCancel: () -> Unit = {}
+) {
     toast("Reading...")
     val app = applicationContext
     thread {
@@ -251,11 +306,12 @@ fun AppCompatActivity.startImport(uri: Uri, source: String, onDone: () -> Unit =
         runOnUiThread {
             if (read == null) {
                 toast("That is not an Engidion backup")
+                onCancel()
                 return@runOnUiThread
             }
             val (groups, file) = read
             selectDialog(
-                "Import $source", groups, "Import", "Replace all current data first"
+                "Import $source", groups, "Import", "Replace all current data first", onCancel
             ) { selection, replace ->
                 if (replace) {
                     MaterialAlertDialogBuilder(this)

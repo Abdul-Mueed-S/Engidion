@@ -20,8 +20,23 @@ import java.util.Calendar
 data class Task(
     val id: Long, val title: String, val note: String, val subject: String,
     val due: Long, val lead: Int, val every: Int, val done: Boolean,
-    val sem: Int = 0   // 0 means "not set yet"
+    val sem: Int = 0,   // 0 means "not set yet"
+    val kind: String = ""   // "", "Submission" or "Test"
 ) {
+    /** True when this task falls on the day that starts at [dayStart]. */
+    fun fallsOn(dayStart: Long): Boolean {
+        val end = dayStart + 24L * 3600 * 1000
+        if (due in dayStart until end) return true
+        if (every <= 0 || due >= end) return false
+        val first = Calendar.getInstance().apply {
+            timeInMillis = due
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val days = Math.round((dayStart - first) / (24.0 * 3600 * 1000))
+        return days >= 0 && days % every == 0L
+    }
+
     /** First occurrence whose time minus [offset] is after [after]. */
     fun occurrence(after: Long, offset: Long = 0L): Long {
         val calendar = Calendar.getInstance().apply { timeInMillis = due }
@@ -37,7 +52,7 @@ data class Task(
 fun formatWhen(time: Long) = DateFormat.format("EEE, d MMM · h:mm a", time).toString()
 
 class TaskDb private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, "tasks.db", null, 2) {
+    SQLiteOpenHelper(context, "tasks.db", null, 4) {
 
     companion object {
         @Volatile private var instance: TaskDb? = null
@@ -51,22 +66,25 @@ class TaskDb private constructor(private val context: Context) :
             "CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, note TEXT, " +
                     "subject TEXT, due INTEGER, lead INTEGER, every INTEGER, done INTEGER)"
         )
-        onUpgrade(db, 1, 2)
+        onUpgrade(db, 1, 4)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE tasks ADD COLUMN sem INTEGER NOT NULL DEFAULT 1")
+        if (oldVersion < 3) db.execSQL("ALTER TABLE tasks ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 4) db.execSQL("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
     }
 
     /** Tasks of every semester. */
     fun everything(): List<Task> = readableDatabase.rawQuery(
-        "SELECT id, title, note, subject, due, lead, every, done, sem FROM tasks", null
+        "SELECT id, title, note, subject, due, lead, every, done, sem, kind FROM tasks WHERE trashed = 0", null
     ).use { c ->
         buildList {
             while (c.moveToNext()) add(
                 Task(
                     c.getLong(0), c.getString(1), c.getString(2), c.getString(3),
-                    c.getLong(4), c.getInt(5), c.getInt(6), c.getInt(7) == 1, c.getInt(8)
+                    c.getLong(4), c.getInt(5), c.getInt(6), c.getInt(7) == 1, c.getInt(8),
+                    c.getString(9)
                 )
             )
         }
@@ -90,6 +108,7 @@ class TaskDb private constructor(private val context: Context) :
             put("lead", task.lead)
             put("every", task.every)
             put("done", if (task.done) 1 else 0)
+            put("kind", task.kind)
             if (task.sem != 0) put("sem", task.sem)
         }
         if (task.id == 0L) {
@@ -102,6 +121,35 @@ class TaskDb private constructor(private val context: Context) :
 
     fun delete(id: Long) {
         writableDatabase.delete("tasks", "id=?", arrayOf("$id"))
+    }
+
+    private fun stamp(id: Long, time: Long) {
+        writableDatabase.update(
+            "tasks", ContentValues().apply { put("trashed", time) }, "id=?", arrayOf("$id")
+        )
+    }
+
+    fun trash(id: Long) = stamp(id, System.currentTimeMillis())
+    fun restore(id: Long) = stamp(id, 0L)
+
+    /** Deleted tasks with the time they were deleted. */
+    fun trashed(): List<Pair<Task, Long>> = readableDatabase.rawQuery(
+        "SELECT id, title, note, subject, due, lead, every, done, sem, kind, trashed FROM tasks " +
+                "WHERE trashed > 0", null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) add(
+                Task(
+                    c.getLong(0), c.getString(1), c.getString(2), c.getString(3),
+                    c.getLong(4), c.getInt(5), c.getInt(6), c.getInt(7) == 1, c.getInt(8),
+                    c.getString(9)
+                ) to c.getLong(10)
+            )
+        }
+    }
+
+    fun purgeTrash(cutoff: Long) {
+        writableDatabase.delete("tasks", "trashed > 0 AND trashed < ?", arrayOf("$cutoff"))
     }
 }
 
@@ -152,6 +200,8 @@ object Reminders {
     /** Reminders ring for every semester, not only the selected one. */
     fun rescheduleAll(context: Context) {
         TaskDb.get(context).everything().forEach { schedule(context, it) }
+        ClassAlerts.rescheduleAll(context)
+        WeeklyReview.schedule(context)
     }
 
     @SuppressLint("MissingPermission")
