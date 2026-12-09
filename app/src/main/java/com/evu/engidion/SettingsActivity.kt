@@ -62,6 +62,13 @@ class SettingsActivity : AppCompatActivity() {
         chevron("Copy subject list from…", "Start a semester with empty subjects") { copyList { refresh() } }
 
         group("Study")
+        switch(
+            "Timer in notifications", "Shows the running timer on the lock screen, with Stop and Discard",
+            StudyTimer.liveEnabled(this)
+        ) {
+            StudyTimer.setLiveEnabled(this, !StudyTimer.liveEnabled(this))
+            refresh()
+        }
         chevron("Attendance target", "${Attendance.target(this)}%") {
             askText("Target %", "1 to 99", "${Attendance.target(this)}") { text ->
                 val value = text.toIntOrNull()
@@ -87,6 +94,8 @@ class SettingsActivity : AppCompatActivity() {
         group("Data and backup")
         chevron("Backup and restore", "Automatic backups to a folder") { startActivity(Intent(this, BackupActivity::class.java)) }
         chevron("Export and import", "Pick exactly what to send or bring in") { startActivity(Intent(this, TransferActivity::class.java)) }
+        chevron("Subject packs", "How to share a subject and import one") { packHelp() }
+        chevron("What a backup includes", "Check that your data is covered") { backupCoverage() }
         chevron("Trash", "Deleted items stay for 30 days") { startActivity(Intent(this, TrashActivity::class.java)) }
         chevron("Re-read scanned text", "Rebuilds what search finds inside files") {
             MaterialAlertDialogBuilder(this)

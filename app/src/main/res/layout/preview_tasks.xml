@@ -6,33 +6,26 @@
     android:orientation="vertical"
     android:padding="16dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:paddingBottom="6dp"
-        android:text="DUE SOON"
-        android:textColor="#99FFFFFF"
-        android:textSize="11sp"
-        android:letterSpacing="0.12" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:paddingVertical="5dp">
+        android:paddingBottom="4dp">
 
-        <View
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/widget_preview_chip" />
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Tasks"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Lab record"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:text="1 due soon"
+            android:textColor="#E6FFFFFF"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -41,18 +34,28 @@
         android:gravity="center_vertical"
         android:paddingVertical="5dp">
 
-        <View
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/widget_preview_chip" />
+        <TextView
+            android:layout_width="58dp"
+            android:layout_height="wrap_content"
+            android:text="In 5 h"
+            android:textColor="#FFFFB199"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:text="Physics test"
             android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="TEST"
+            android:textColor="#E6FFFFFF"
+            android:textSize="11sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -61,17 +64,57 @@
         android:gravity="center_vertical"
         android:paddingVertical="5dp">
 
-        <View
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/widget_preview_chip" />
+        <TextView
+            android:layout_width="58dp"
+            android:layout_height="wrap_content"
+            android:text="12 Dec"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Lab record"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:text="SUBMIT"
+            android:textColor="#E6FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingVertical="5dp">
+
+        <TextView
+            android:layout_width="58dp"
+            android:layout_height="wrap_content"
+            android:text="15 Dec"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:text="Read chapter 4"
             android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="#E6FFFFFF"
+            android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

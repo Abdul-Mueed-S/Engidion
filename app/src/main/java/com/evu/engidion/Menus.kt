@@ -290,7 +290,7 @@ fun Context.menuSheet(
         )
     }
 
-    dialog.setContentView(NestedScrollView(this).apply { addView(column) })
+    dialog.setContentView(NestedScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(column) })
     dialog.setOnCancelListener { onCancel() }
     dialog.setOnShowListener {
         val sheet = column.parent.parent as View

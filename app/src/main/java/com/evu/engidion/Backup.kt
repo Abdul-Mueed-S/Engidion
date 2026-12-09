@@ -86,8 +86,29 @@ object Backup {
                         JSONObject().put("day", it.day).put("start", it.start).put("end", it.end)
                     )
                 }
+                val extra = JSONObject()
+                if (pick?.marks != false) {
+                    val assess = JSONArray()
+                    db.assessments(subject.id).forEach {
+                        assess.put(
+                            JSONObject().put("name", it.name).put("score", it.score)
+                                .put("max", it.max).put("weight", it.weight)
+                        )
+                    }
+                    extra.put("assess", assess)
+                    db.grade(subject.id)?.let { extra.put("credits", it.first).put("points", it.second) }
+                    val (signed, survey) = db.termwork(subject.id)
+                    extra.put("signed", signed).put("survey", survey)
+                    extra.put("target", Marks.target(context, subject.id))
+                    val study = JSONArray()
+                    db.studyFor(subject.id).forEach {
+                        study.put(JSONObject().put("start", it.start).put("minutes", it.minutes))
+                    }
+                    extra.put("study", study)
+                }
                 subjects.put(
                     JSONObject()
+                        .put("marks", if (pick?.marks != false) extra else null)
                         .put("color", subject.color)
                         .put("icon", subject.icon)
                         .put("slots", slots)
@@ -117,6 +138,14 @@ object Backup {
                         .put("done", it.done)
                         .put("sem", it.sem)
                         .put("kind", it.kind)
+                        .put(
+                            "steps",
+                            JSONArray().also { arr ->
+                                TaskDb.get(context).steps(it.id).forEach { st ->
+                                    arr.put(JSONObject().put("text", st.text).put("done", st.done))
+                                }
+                            }
+                        )
                         .put("order", taskPlaces[it.id])
                 )
             }
@@ -181,6 +210,10 @@ object Backup {
                     db.writableDatabase.delete("timetable", null, null)
                     db.writableDatabase.delete("items", null, null)
                     db.writableDatabase.delete("attendance_log", null, null)
+                    db.writableDatabase.delete("assess", null, null)
+                    db.writableDatabase.delete("grades", null, null)
+                    db.writableDatabase.delete("termwork", null, null)
+                    db.writableDatabase.delete("study", null, null)
                     db.writableDatabase.delete("subjects", null, null)
                 }
                 var count = 0
@@ -211,6 +244,38 @@ object Backup {
                             for (k in 0 until log.length()) {
                                 val mark = log.getJSONObject(k)
                                 db.addLog(id, mark.getLong("time"), mark.getBoolean("present"))
+                            }
+                        }
+                    }
+                    val m = s.optJSONObject("marks")
+                    if (m != null && pick?.marks != false) {
+                        // What this phone already has for the subject is never overwritten
+                        if (existing == null || db.assessments(id).isEmpty()) {
+                            m.optJSONArray("assess")?.let { list ->
+                                for (k in 0 until list.length()) {
+                                    val a = list.getJSONObject(k)
+                                    db.saveAssessment(
+                                        Assessment(
+                                            0L, id, a.getString("name"), a.getDouble("score"),
+                                            a.getDouble("max"), a.getDouble("weight")
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        if (m.has("credits") && db.grade(id) == null) {
+                            db.setGrade(id, m.getDouble("credits"), m.getDouble("points"))
+                        }
+                        if (existing == null || db.termwork(id) == (false to false)) {
+                            db.setTermwork(id, m.optBoolean("signed"), m.optBoolean("survey"))
+                        }
+                        if (existing == null && m.has("target")) Marks.setTarget(context, id, m.getInt("target"))
+                        if (existing == null || db.studyFor(id).isEmpty()) {
+                            m.optJSONArray("study")?.let { list ->
+                                for (k in 0 until list.length()) {
+                                    val st = list.getJSONObject(k)
+                                    db.addStudy(id, st.getLong("start"), st.getInt("minutes"))
+                                }
                             }
                         }
                     }
@@ -293,6 +358,13 @@ object Backup {
             )
             if (Triple(task.title, task.due, task.sem) !in present) {
                 val id = db.save(task)
+                o.optJSONArray("steps")?.let { list ->
+                    for (k in 0 until list.length()) {
+                        val st = list.getJSONObject(k)
+                        db.addStep(id, st.getString("text"))
+                        if (st.optBoolean("done")) db.steps(id).lastOrNull()?.let { db.setStep(it.id, true) }
+                    }
+                }
                 if (o.has("order")) order.add(o.getInt("order") to id)
             }
         }

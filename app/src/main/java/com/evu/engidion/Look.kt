@@ -134,7 +134,7 @@ fun Context.pickLook(subjects: List<Subject>, onDone: () -> Unit) {
     }
     MaterialAlertDialogBuilder(this)
         .setTitle(if (subjects.size == 1) first.name else "${subjects.size} subjects")
-        .setView(android.widget.ScrollView(this).apply { addView(column) })
+        .setView(android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(column) })
         .setPositiveButton("Save") { _, _ ->
             val db = Db.get(this)
             subjects.forEach {

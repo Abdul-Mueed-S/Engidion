@@ -89,7 +89,24 @@ object AppPrefs {
             .apply()
     }
 
-    fun isAuto(c: Context) = get(c, "auto", "off") == "on"
+    /** "off" (one theme), "on" (follow the system) or "schedule" (dark between two times). */
+    fun mode(c: Context) = get(c, "auto", "off")
+
+    fun isAuto(c: Context) = mode(c) != "off"
+
+    fun darkFrom(c: Context) = get(c, "dark_from", "1140").toIntOrNull() ?: 1140   // 19:00
+    fun lightFrom(c: Context) = get(c, "light_from", "420").toIntOrNull() ?: 420   // 07:00
+
+    /** True when the clock is inside the dark part of the schedule. */
+    fun nightNow(c: Context): Boolean {
+        val now = java.util.Calendar.getInstance()
+        val minutes = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+        val from = darkFrom(c)
+        val to = lightFrom(c)
+        return if (from == to) false
+        else if (from < to) minutes in from until to
+        else minutes >= from || minutes < to
+    }
 
     /** The theme chosen for light or dark mode when following the system. */
     fun autoChoice(c: Context, light: Boolean): String {
@@ -99,6 +116,7 @@ object AppPrefs {
     }
 
     fun themeName(c: Context): String {
+        if (mode(c) == "schedule") return autoChoice(c, !nightNow(c))
         if (isAuto(c)) {
             val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                     Configuration.UI_MODE_NIGHT_YES

@@ -15,6 +15,21 @@ object Marks {
         c.getSharedPreferences("marks", android.content.Context.MODE_PRIVATE)
             .edit().putInt("target_$subjectId", value).apply()
 
+    const val MID = "Mid-Sem"
+    const val END = "End-Sem"
+
+    private fun prefs(c: android.content.Context) =
+        c.getSharedPreferences("marks", android.content.Context.MODE_PRIVATE)
+
+    /** Default weights of the two exams, 20 and 40 unless changed. */
+    fun weightOf(c: android.content.Context, name: String) =
+        prefs(c).getInt(if (name == MID) "mid_weight" else "end_weight", if (name == MID) 20 else 40)
+
+    fun setWeight(c: android.content.Context, name: String, value: Int) =
+        prefs(c).edit().putInt(if (name == MID) "mid_weight" else "end_weight", value).apply()
+
+    fun isExam(a: Assessment) = a.name.equals(MID, true) || a.name.equals(END, true)
+
     fun num(v: Double) = if (v == Math.floor(v)) "${v.toInt()}" else "%.1f".format(v)
 
     /** Points of the final mark already earned, and how much of it has been weighed. */
@@ -107,7 +122,8 @@ class MarksActivity : AppCompatActivity() {
 class SubjectMarksActivity : ListActivity() {
 
     private val db by lazy { Db.get(this) }
-    private val adapter = RowAdapter(::options, ::options)
+    private val actions = mutableListOf<(() -> Unit)?>()
+    private val adapter = RowAdapter({ actions.getOrNull(it)?.invoke() }, { actions.getOrNull(it)?.invoke() })
     private var subject: Subject? = null
     private var list: List<Assessment> = emptyList()
 
@@ -137,11 +153,35 @@ class SubjectMarksActivity : ListActivity() {
             }
             true
         }
+        menu.add("Mid-Sem and End-Sem weights").setOnMenuItemClickListener {
+            formDialog(
+                "Default exam weights",
+                listOf(
+                    Field("Mid-Sem weight, %", "${Marks.weightOf(this, Marks.MID)}", required = true, number = true),
+                    Field("End-Sem weight, %", "${Marks.weightOf(this, Marks.END)}", required = true, number = true,
+                        help = "Used when you add Mid-Sem or End-Sem marks. Standard split is 20 and 40.")
+                ),
+                validate = { v ->
+                    val a = v[0].toDoubleOrNull()
+                    val b = v[1].toDoubleOrNull()
+                    when {
+                        a == null || a <= 0 || a > 100 -> 0 to "Enter a number from 1 to 100"
+                        b == null || b <= 0 || b > 100 -> 1 to "Enter a number from 1 to 100"
+                        else -> null
+                    }
+                }
+            ) { v ->
+                Marks.setWeight(this, Marks.MID, v[0].toDouble().toInt())
+                Marks.setWeight(this, Marks.END, v[1].toDouble().toInt())
+                refresh()
+            }
+            true
+        }
         menu.add("Credits and grade").setOnMenuItemClickListener {
             val old = db.grade(s.id)
             formDialog(
                 "Credits and grade point",
-                listOf(Field("Credits", old?.first?.let { Marks.num(it) } ?: ""), Field("Grade point (0 to 10)", old?.second?.let { Marks.num(it) } ?: ""))
+                listOf(Field("Credits", old?.first?.let { Marks.num(it) } ?: "", required = true, number = true), Field("Grade point (0 to 10)", old?.second?.let { Marks.num(it) } ?: "", required = true, number = true))
             ) { v ->
                 val credits = v[0].toDoubleOrNull()
                 val points = v[1].toDoubleOrNull()
@@ -162,47 +202,78 @@ class SubjectMarksActivity : ListActivity() {
     private fun refresh() {
         val s = subject ?: return
         list = db.assessments(s.id)
+        actions.clear()
         val rows = mutableListOf(
             Row(Marks.summary(list, Marks.target(this, s.id)), "", "", trailing = Trailing.NONE, important = true)
         )
-        list.forEachIndexed { i, a ->
+        actions.add(null)
+        fun detail(a: Assessment): Pair<String, String> {
             val pct = if (a.max > 0) Math.round(a.score / a.max * 1000) / 10.0 else 0.0
-            rows.add(
-                Row(
-                    a.name, "${Marks.num(a.score)} / ${Marks.num(a.max)}  ·  ${Marks.num(pct)}%  ·  weight ${Marks.num(a.weight)}%",
-                    "${Marks.num(Math.round(pct).toDouble())}", grouped = true,
-                    section = if (i == 0) "Marks" else null
+            return "${Marks.num(a.score)} / ${Marks.num(a.max)}  ·  ${Marks.num(pct)}%  ·  weight ${Marks.num(a.weight)}%" to
+                    Marks.num(Math.round(pct).toDouble())
+        }
+        // The two exams always have a row, filled in or waiting to be added
+        listOf(Marks.MID, Marks.END).forEachIndexed { i, name ->
+            val found = list.firstOrNull { it.name.equals(name, true) }
+            if (found != null) {
+                val (text, badge) = detail(found)
+                rows.add(Row(found.name, text, badge, grouped = true, section = if (i == 0) "Exams" else null))
+                actions.add { options(found) }
+            } else {
+                rows.add(
+                    Row(
+                        name, "Not added yet  ·  weight ${Marks.weightOf(this, name)}%", "+",
+                        grouped = true, section = if (i == 0) "Exams" else null, trailing = Trailing.CHEVRON
+                    )
                 )
-            )
+                actions.add { edit(null, name) }
+            }
+        }
+        list.filter { !Marks.isExam(it) }.forEachIndexed { i, a ->
+            val (text, badge) = detail(a)
+            rows.add(Row(a.name, text, badge, grouped = true, section = if (i == 0) "Other marks" else null))
+            actions.add { options(a) }
         }
         adapter.submit(rows)
     }
 
-    private fun edit(old: Assessment?) {
+    private fun edit(old: Assessment?, preset: String? = null) {
         val s = subject ?: return
+        val exam = preset ?: old?.name?.takeIf { Marks.isExam(old) }
         formDialog(
             if (old == null) "Add marks" else "Edit marks",
             listOf(
-                Field("Name, e.g. Quiz 1", old?.name ?: ""),
-                Field("Score", old?.score?.let { Marks.num(it) } ?: ""),
-                Field("Out of", old?.max?.let { Marks.num(it) } ?: "10"),
-                Field("Weight, % of final marks", old?.weight?.let { Marks.num(it) } ?: "")
-            )
-        ) { v ->
-            val score = v[1].toDoubleOrNull()
-            val max = v[2].toDoubleOrNull()
-            val weight = v[3].toDoubleOrNull()
-            if (score == null || max == null || weight == null || max <= 0 || score < 0 || weight <= 0) {
-                toast("Enter the score, the maximum and the weight as numbers")
-            } else {
-                db.saveAssessment(Assessment(old?.id ?: 0L, s.id, v[0], score, max, weight))
-                refresh()
+                Field("Name, e.g. Quiz 1", exam ?: old?.name ?: "", proper = true),
+                Field("Score you got", old?.score?.let { Marks.num(it) } ?: "", required = true, number = true),
+                Field("Out of (full marks)", old?.max?.let { Marks.num(it) } ?: "10", required = true, number = true),
+                Field(
+                    "Weight, % of final marks",
+                    old?.weight?.let { Marks.num(it) }
+                        ?: exam?.let { "${Marks.weightOf(this, it)}" } ?: "",
+                    required = true, number = true,
+                    help = "How much of the subject's final 100 marks this item is worth. " +
+                            "A quiz worth 10 marks of the final total: enter 10. Mid-Sem is usually 20 and End-Sem 40."
+                )
+            ),
+            validate = { v ->
+                val score = v[1].toDoubleOrNull()
+                val max = v[2].toDoubleOrNull()
+                val weight = v[3].toDoubleOrNull()
+                when {
+                    score == null || score < 0 -> 1 to "Enter a number, 0 or more"
+                    max == null || max <= 0 -> 2 to "Enter a number above 0"
+                    score > max -> 1 to "Cannot be more than 'Out of'"
+                    weight == null || weight <= 0 || weight > 100 -> 3 to "Enter a number from 1 to 100"
+                    else -> null
+                }
             }
+        ) { v ->
+            db.saveAssessment(Assessment(old?.id ?: 0L, s.id, v[0], v[1].toDouble(), v[2].toDouble(), v[3].toDouble()))
+            refresh()
         }
     }
 
-    private fun options(position: Int) {
-        val a = list.getOrNull(position - 1) ?: return
+    private fun options(a: Assessment) {
         menuSheet(
             a.name,
             listOf(

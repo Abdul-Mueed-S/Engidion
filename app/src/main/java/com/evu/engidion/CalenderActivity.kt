@@ -32,6 +32,14 @@ class CalendarActivity : AppCompatActivity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private val landscape get() = resources.configuration.screenWidthDp > resources.configuration.screenHeightDp
+
+    /** Rows of the month are shorter in landscape, so the whole month fits on screen. */
+    private val cellHeight: Int
+        get() = if (landscape) {
+            ((resources.configuration.screenHeightDp - 72 - 44 - 24 - 36) / 6).coerceIn(24, 46)
+        } else 46
+
     private fun dayStart(time: Long) = Calendar.getInstance().apply {
         timeInMillis = time
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
@@ -42,6 +50,7 @@ class CalendarActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupList("Calendar", adapter)
+        findViewById<View>(R.id.root).padForSystemBars(1100)
 
         val ink = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
         val muted = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
@@ -91,7 +100,17 @@ class CalendarActivity : AppCompatActivity() {
         }
         val list = findViewById<RecyclerView>(R.id.list)
         val parent = list.parent as LinearLayout
-        parent.addView(top, parent.indexOfChild(list))
+        if (landscape) {
+            // Month on the left, the chosen day on the right
+            val index = parent.indexOfChild(list)
+            parent.removeView(list)
+            val side = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            side.addView(top, LinearLayout.LayoutParams(0, ViewGroup_MATCH, 1f))
+            side.addView(list, LinearLayout.LayoutParams(0, ViewGroup_MATCH, 1f))
+            parent.addView(side, index, LinearLayout.LayoutParams(ViewGroup_MATCH, 0, 1f))
+        } else {
+            parent.addView(top, parent.indexOfChild(list))
+        }
     }
 
     override fun onResume() {
@@ -135,8 +154,8 @@ class CalendarActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 setTextColor(if (start == selected) Color.WHITE else ink)
                 this.text = android.text.TextUtils.concat("$day\n", dots)
-                textSize = 14f
-                setLineSpacing(0f, 0.8f)
+                textSize = if (landscape) 12f else 14f
+                setLineSpacing(0f, if (landscape) 0.7f else 0.8f)
                 if (start == selected) {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(12).toFloat()
@@ -191,12 +210,13 @@ class CalendarActivity : AppCompatActivity() {
             GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f)
         ).apply {
             width = 0
-            height = dp(46)
+            height = dp(cellHeight)
             setMargins(dp(2), dp(2), dp(2), dp(2))
         }
     }
 
     companion object {
         private const val ViewGroup_WRAP = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val ViewGroup_MATCH = android.view.ViewGroup.LayoutParams.MATCH_PARENT
     }
 }

@@ -15,6 +15,25 @@ object Attendance {
 
     fun percent(s: Subject) = if (s.held == 0) "–" else "${s.attended * 100 / s.held}%"
 
+    private fun after(s: Subject, attend: Int, skip: Int): String {
+        val held = s.held + attend + skip
+        return "${(s.attended + attend) * 100 / held}%"
+    }
+
+    /** What the percentage becomes if the next classes are missed or attended. */
+    fun prediction(s: Subject, perWeek: Int): String {
+        if (s.held == 0) return "Mark a few classes to see predictions."
+        val lines = mutableListOf(
+            "Skip the next 1 / 3 / 5 classes:  ${after(s, 0, 1)} / ${after(s, 0, 3)} / ${after(s, 0, 5)}",
+            "Attend the next 1 / 3 / 5 classes:  ${after(s, 1, 0)} / ${after(s, 3, 0)} / ${after(s, 5, 0)}"
+        )
+        if (perWeek > 0) {
+            lines.add("Skip all $perWeek classes of a week:  ${after(s, 0, perWeek)}")
+            lines.add("Attend all $perWeek classes of a week:  ${after(s, perWeek, 0)}")
+        }
+        return lines.joinToString("\n")
+    }
+
     fun status(s: Subject, target: Int): String {
         if (s.held == 0) return "No classes yet"
         val count = "${s.attended}/${s.held}"
@@ -37,7 +56,7 @@ class AttendanceActivity : ListActivity() {
     private lateinit var cards: CardController
 
     private val sorts = listOf(
-        "Name A–Z", "Date created (ascending)", "Date created (descending)",
+        "Same as home", "Name A–Z", "Date created (ascending)", "Date created (descending)",
         "Lowest %", "Highest %", Sorting.MANUAL
     )
 
@@ -143,6 +162,7 @@ class AttendanceActivity : ListActivity() {
         fun ratio(s: Subject, empty: Float) =
             if (s.held == 0) empty else s.attended.toFloat() / s.held
         return when (Sorting.choice(this, "attendance", sorts)) {
+            "Name A–Z" -> list.sortedBy { it.name.lowercase() }
             "Date created (ascending)" -> list.sortedBy { it.id }
             "Date created (descending)" -> list.sortedByDescending { it.id }
             "Lowest %" -> list.sortedBy { ratio(it, 2f) }
@@ -212,11 +232,37 @@ class AttendanceActivity : ListActivity() {
             setPadding(pad, pad / 2, pad, 0)
             setLineSpacing(0f, 1.4f)
             this.text = "${Attendance.percent(s)}  ·  " +
-                    "${Attendance.status(s, Attendance.target(context))}\n\nHistory\n$history"
+                    "${Attendance.status(s, Attendance.target(context))}\n\nWhat if\n" +
+                    Attendance.prediction(s, db.slots().count { it.subjectId == s.id }) +
+                    "\n\nHistory\n$history"
         }
-        MaterialAlertDialogBuilder(this)
+        var dialog: android.app.Dialog? = null
+        fun textButton(label: String, action: () -> Unit) =
+            android.widget.Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                this.text = label
+                isAllCaps = false
+                setOnClickListener {
+                    dialog?.dismiss()
+                    action()
+                }
+            }
+        val tools = android.widget.LinearLayout(this).apply {
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, 0, pad, 0)
+            addView(textButton("Delete history") { deleteHistory(s) })
+            addView(textButton("Reset") { resetAttendance(s) })
+        }
+        val body = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(text)
+            addView(tools)
+        }
+        dialog = MaterialAlertDialogBuilder(this)
             .setTitle(s.name)
-            .setView(ScrollView(this).apply { addView(text) })
+            .setView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(body)
+            })
             .setPositiveButton("Present") { _, _ ->
                 db.mark(s.id, true)
                 changed()
@@ -227,6 +273,69 @@ class AttendanceActivity : ListActivity() {
             }
             .setNeutralButton("More") { _, _ -> more(position) }
             .show()
+    }
+
+    /** Sets attended and held back to zero and forgets the history, with an undo. */
+    private fun resetAttendance(s: Subject) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Reset ${s.name}?")
+            .setMessage("Attended, held and the whole history of this subject go back to zero.")
+            .setPositiveButton("Reset") { _, _ ->
+                val before = db.log(s.id)
+                db.resetAttendance(s.id)
+                changed()
+                undoBar("Attendance reset") {
+                    before.reversed().forEach { db.addLog(s.id, it.time, it.present) }
+                    db.setAttendance(s.id, s.attended, s.held)
+                    changed()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Removes the dated entries only; the percentage stays as it is. */
+    private fun deleteHistory(s: Subject) {
+        val before = db.log(s.id)
+        if (before.isEmpty()) {
+            toast("No dated entries to delete")
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Delete history of ${s.name}?")
+            .setMessage("The ${before.size} dated entries are removed. Attended and held counts stay the same.")
+            .setPositiveButton("Delete") { _, _ ->
+                db.clearLog(s.id)
+                changed()
+                undoBar("History deleted") {
+                    before.reversed().forEach { db.addLog(s.id, it.time, it.present) }
+                    changed()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Pick single entries to remove; each one also takes itself out of the counts. */
+    private fun deleteEntries(s: Subject) {
+        val entries = db.log(s.id)
+        if (entries.isEmpty()) {
+            toast("No dated entries to delete")
+            return
+        }
+        menuSheet(
+            "Delete an entry",
+            entries.map { mark ->
+                "${if (mark.present) "✓ Present" else "✗ Absent"}   ${formatWhen(mark.time)}" to {
+                    db.undoMark(s.id, mark)
+                    changed()
+                    undoBar("Entry deleted") {
+                        db.markAt(s.id, mark.present, mark.time)
+                        changed()
+                    }
+                }
+            }
+        )
     }
 
     private fun more(position: Int) {
@@ -252,6 +361,10 @@ class AttendanceActivity : ListActivity() {
                     }
                 },
                 "Edit counts" to { editCounts(s) },
+                "History calendar" to { attendanceCalendar(s) },
+                "Delete an entry" to { deleteEntries(s) },
+                "Delete history" to { deleteHistory(s) },
+                "Reset attendance" to { resetAttendance(s) },
                 "Delete subject" to { delete(setOf(s.id)) }
             )
         )

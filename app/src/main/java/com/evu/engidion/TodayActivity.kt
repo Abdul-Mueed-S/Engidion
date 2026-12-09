@@ -9,16 +9,15 @@ import com.google.android.material.appbar.MaterialToolbar
 import java.util.Calendar
 import java.util.Date
 
-/** A few lines about the day. Tap a line to go to the full screen. */
+/** The day as a dashboard: one card for each kind of insight. Work due within 24 hours is highlighted. */
 class TodayActivity : AppCompatActivity() {
 
-    private val adapter = RowAdapter(::tap, ::tap)
-    private val targets = mutableListOf<Class<*>>()
+    private lateinit var board: DashBoard
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setupList("Today", adapter)
+        board = DashBoard(this)
     }
 
     override fun onResume() {
@@ -26,19 +25,18 @@ class TodayActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun startOfDay(): Long = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    private fun go(target: Class<*>): () -> Unit = { startActivity(Intent(this, target)) }
 
     private fun refresh() {
         val db = Db.get(this)
-        val taskDb = TaskDb.get(this)
         val subjects = db.subjects().associateBy { it.id }
-        val now = Calendar.getInstance()
-        val minutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        val dayStart = startOfDay()
-        val dayEnd = dayStart + 24L * 3600 * 1000
+        val nowCal = Calendar.getInstance()
+        val now = nowCal.timeInMillis
+        val minutes = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE)
+        val dayStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
 
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
             title = "Today"
@@ -46,80 +44,85 @@ class TodayActivity : AppCompatActivity() {
                     "  ·  Sem ${Semester.current(this@TodayActivity)}"
         }
 
-        val rows = mutableListOf<Row>()
-        targets.clear()
-        fun add(title: String, detail: String, badge: String, target: Class<*>) {
-            rows.add(Row(title, detail, badge, grouped = true, trailing = Trailing.CHEVRON))
-            targets.add(target)
-        }
+        val tasks = TaskDb.get(this).all().filter { !it.done }.sortedBy { it.nextDue() }
+        board.clear()
+
+        // Everything that needs hands within the next 24 hours, whatever its type
+        val urgent = tasks.filter { Dash.isHot(it.nextDue(), now) }
+        board.card(
+            "DUE WITHIN 24 HOURS", "${urgent.size}",
+            urgent.map { Dash.line(it, now) }, "Nothing is due in the next 24 hours",
+            wide = true, max = 5, onClick = go(TasksActivity::class.java)
+        )
 
         // Classes
         val classes = db.slots().filter {
-            it.day == now.get(Calendar.DAY_OF_WEEK) && it.subjectId in subjects
+            it.day == nowCal.get(Calendar.DAY_OF_WEEK) && it.subjectId in subjects
         }.sortedBy { it.start }
-        if (classes.isNotEmpty()) {
-            val next = classes.firstOrNull { it.start > minutes }
-            val detail = when {
-                next != null -> "Next: ${subjects.getValue(next.subjectId).name} at ${minutesLabel(next.start)}"
-                else -> "All done for today"
-            }
-            add("${classes.size} class(es) today", detail, "${classes.size}", TimetableActivity::class.java)
-        }
-
+        board.card(
+            "CLASSES", "${classes.size}",
+            classes.map {
+                DashLine(subjects.getValue(it.subjectId).name, "${minutesLabel(it.start)} – ${minutesLabel(it.end)}")
+            },
+            "No classes today", onClick = go(TimetableActivity::class.java)
+        )
+        // Mark classes that are over but not registered
         val open = db.pending().count { it.subjectId in subjects }
-        if (open > 0) {
-            add("$open unregistered", "Classes waiting for present or absent", "?", AttendanceActivity::class.java)
-        }
+        val low = subjects.values.filter { it.held > 0 && it.attended * 100 < Attendance.target(this) * it.held }
+        board.card(
+            "ATTENDANCE", if (open > 0) "$open open" else "${low.size} low",
+            buildList {
+                if (open > 0) add(DashLine("$open unregistered", "present or absent?", true))
+                low.forEach { add(DashLine(it.name, Attendance.percent(it) + " · below target")) }
+            },
+            "All caught up", onClick = go(AttendanceActivity::class.java)
+        )
 
-        // Tasks
-        val tasks = taskDb.all().filter { !it.done }
-        val late = tasks.count { it.nextDue() < now.timeInMillis && it.due < dayStart }
-        val dueToday = tasks.count { it.fallsOn(dayStart) && it.nextDue() >= now.timeInMillis }
-        if (late + dueToday > 0) {
-            add(
-                "$dueToday due today",
-                if (late > 0) "$late overdue" else "Nothing overdue",
-                "${late + dueToday}", TasksActivity::class.java
-            )
-        }
+        // Tests and submissions in the next 14 days, hot ones first by date
+        val horizon = now + 14 * Dash.DAY
+        val tests = tasks.filter { it.kind == "Test" && it.nextDue() < horizon }
+        board.card(
+            "TESTS", "${tests.size}", tests.map { Dash.line(it, now) },
+            "No tests in the next 2 weeks", onClick = go(TasksActivity::class.java)
+        )
+        val subs = tasks.filter { it.kind == "Submission" && it.nextDue() < horizon }
+        board.card(
+            "SUBMISSIONS", "${subs.size}", subs.map { Dash.line(it, now) },
+            "No submissions in the next 2 weeks", onClick = go(AssignmentsActivity::class.java)
+        )
 
-        // Tests and submissions in the next week
-        fun upcoming(kind: String): String? {
-            val soon = tasks.filter { it.kind == kind && it.nextDue() < dayEnd + 6L * 24 * 3600 * 1000 }
-                .sortedBy { it.nextDue() }
-            if (soon.isEmpty()) return null
-            return soon.take(3).joinToString(" · ") {
-                val days = ((startOfDayOf(it.nextDue()) - dayStart) / (24L * 3600 * 1000)).toInt()
-                val when_ = when {
-                    days <= 0 -> "today"
-                    days == 1 -> "tomorrow"
-                    else -> "in $days days"
-                }
-                "${it.title.take(18)} $when_"
-            } + if (soon.size > 3) " · +${soon.size - 3}" else ""
-        }
-        upcoming("Test")?.let { add("Tests", it, "T", TasksActivity::class.java) }
-        upcoming("Submission")?.let { add("Submissions", it, "S", AssignmentsActivity::class.java) }
+        // Other tasks: late or due today
+        val other = tasks.filter { it.kind.isEmpty() && (it.nextDue() < now || it.fallsOn(dayStart)) }
+        board.card(
+            "TASKS", "${other.size}", other.map { Dash.line(it, now) },
+            "No other tasks for today", onClick = go(TasksActivity::class.java)
+        )
 
         // Study
-        val studied = db.studySince(dayStart).sumOf { it.minutes }
-        if (studied > 0) add("Studied $studied min", "Logged today", "⏱", StudyActivity::class.java)
+        val studied = db.studySince(dayStart)
+        val minutesToday = studied.sumOf { it.minutes }
+        board.card(
+            "STUDY", if (minutesToday >= 60) "${minutesToday / 60} h ${minutesToday % 60}" else "$minutesToday min",
+            studied.groupBy { it.subjectId }.entries
+                .sortedByDescending { e -> e.value.sumOf { it.minutes } }
+                .mapNotNull { e -> subjects[e.key]?.let { DashLine(it.name, "${e.value.sumOf { s -> s.minutes }} min") } },
+            "No study logged today", onClick = go(StudyActivity::class.java)
+        )
 
-        if (rows.isEmpty()) {
-            rows.add(Row("Nothing planned", "A clear day. Add classes or tasks to see them here", "", trailing = Trailing.NONE))
-            targets.add(TodayActivity::class.java)
-        }
-        adapter.submit(rows)
-    }
-
-    private fun startOfDayOf(time: Long) = Calendar.getInstance().apply {
-        timeInMillis = time
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-
-    private fun tap(position: Int) {
-        val target = targets.getOrNull(position) ?: return
-        if (target != TodayActivity::class.java) startActivity(Intent(this, target))
+        // Term work and exit survey
+        val work = TermWork.all(db)
+        val pending = work.filter { !it.signed || !it.survey }
+        board.card(
+            "TERM WORK AND SURVEY", "${work.count { it.signed && it.survey }}/${work.size}",
+            pending.map {
+                DashLine(
+                    it.subject.name,
+                    listOfNotNull("sign".takeIf { _ -> !it.signed }, "survey".takeIf { _ -> !it.survey }).joinToString(" + ")
+                )
+            },
+            if (work.isEmpty()) "No subjects yet" else "All signed and filled",
+            onClick = go(TermWorkActivity::class.java)
+        )
+        board.show()
     }
 }

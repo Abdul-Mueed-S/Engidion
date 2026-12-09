@@ -3,57 +3,97 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_preview_bg"
-    android:gravity="center"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:paddingBottom="4dp">
+
         <TextView
             android:layout_width="0dp"
-            android:layout_height="52dp"
-            android:layout_margin="4dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/widget_preview_chip"
-            android:gravity="center"
-            android:text="MA"
+            android:text="Subjects"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
         <TextView
-            android:layout_width="0dp"
-            android:layout_height="52dp"
-            android:layout_margin="4dp"
-            android:layout_weight="1"
-            android:background="@drawable/widget_preview_chip"
-            android:gravity="center"
-            android:text="PH"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="4 total"
+            android:textColor="#E6FFFFFF"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingVertical="5dp">
+
+
         <TextView
             android:layout_width="0dp"
-            android:layout_height="52dp"
-            android:layout_margin="4dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/widget_preview_chip"
-            android:gravity="center"
-            android:text="EC"
+            android:text="Mathematics"
             android:textColor="#FFFFFF"
             android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="12 items"
+            android:textColor="#E6FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingVertical="5dp">
+
+
         <TextView
             android:layout_width="0dp"
-            android:layout_height="52dp"
-            android:layout_margin="4dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/widget_preview_chip"
-            android:gravity="center"
-            android:text="CS"
+            android:text="Physics"
             android:textColor="#FFFFFF"
             android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="8 items"
+            android:textColor="#E6FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingVertical="5dp">
+
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Electronics"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="5 items"
+            android:textColor="#E6FFFFFF"
+            android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

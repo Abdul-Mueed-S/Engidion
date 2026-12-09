@@ -168,7 +168,20 @@
     </style>
 
     <!-- Dialogs: large corners, serif title, filled main button -->
+    <style name="Anim.Engidion.Dialog" parent="">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
+    </style>
+
+    <style name="Anim.Engidion.Screen" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_close_exit</item>
+    </style>
+
     <style name="ThemeOverlay.Engidion.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="android:windowAnimationStyle">@style/Anim.Engidion.Dialog</item>
         <item name="alertDialogStyle">@style/MaterialAlertDialog.Engidion</item>
         <item name="materialAlertDialogTitleTextStyle">@style/MaterialAlertDialog.Engidion.Title</item>
         <item name="buttonBarPositiveButtonStyle">@style/Widget.Material3.Button</item>

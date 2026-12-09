@@ -129,6 +129,15 @@ class SubjectActivity : ListActivity() {
                     .count { it.subject == subject.name && it.kind == "Submission" && !it.done }
                     .let { if (it > 0) "$it submission(s) pending" else "" }
             ).filter { it.isNotEmpty() }.joinToString("  ·  ")
+            if (subject != null) {
+                menu.add("Scratchpad").setOnMenuItemClickListener {
+                    startActivity(
+                        android.content.Intent(this@SubjectActivity, NotesActivity::class.java)
+                            .putExtra("id", subjectId)
+                    )
+                    true
+                }
+            }
         }
         findViewById<RecyclerView>(R.id.list).adapter = adapter
         search = findViewById(R.id.search)
@@ -306,7 +315,7 @@ class SubjectActivity : ListActivity() {
         val pdfs = items.filter { it.mime == "application/pdf" }
         if (pdfs.size >= 2) {
             actions.add("Merge PDFs" to {
-                askText("Merged PDF", "Name", "Merged") { name ->
+                askText("Merged PDF", "Name", "Merged", proper = true) { name ->
                     buildPdf(pdfs.map { File(it.value) to null }, name)
                     cards.done()
                 }
@@ -484,7 +493,7 @@ class SubjectActivity : ListActivity() {
                 refresh()
                 if (failed > 0) toast("$failed file(s) could not be imported")
                 else if (duplicates > 0) {
-                    toast("$duplicates file(s) already here, so they were not added again")
+                    toast("$duplicates item(s) already here, so they were not added again")
                 }
             }
         }
@@ -492,21 +501,25 @@ class SubjectActivity : ListActivity() {
 
     private fun addLink() {
         formDialog(
-            "Add link", listOf(Field("Paste URL"), Field("Name (optional)")),
+            "Add link", listOf(Field("Paste URL"), Field("Name (optional)", proper = true)),
             draft = "link:$subjectId"
         ) { values ->
             val url = if (values[0].contains("://")) values[0] else "https://${values[0]}"
-            db.addItem(subjectId, values[1].ifEmpty { url }, "link", url, "link", addTo)
+            if (!Storage.addLink(this, subjectId, values[1].ifEmpty { url }, url, addTo)) {
+                toast("This link is already in the subject")
+            }
             refresh()
         }
     }
 
     private fun addNote() {
         formDialog(
-            "Quick note", listOf(Field("Title"), Field("Note", multiline = true)),
+            "Quick note", listOf(Field("Title", proper = true), Field("Note", multiline = true)),
             draft = "note:$subjectId"
         ) { values ->
-            Storage.saveNote(this, subjectId, values[0], values[1], addTo)
+            if (!Storage.saveNote(this, subjectId, values[0], values[1], addTo)) {
+                toast("This note is already in the subject")
+            }
             Ocr.sweep(this)
             refresh()
         }
@@ -545,6 +558,19 @@ class SubjectActivity : ListActivity() {
         startActivity(Intent.createChooser(intent, "Share"))
     }
 
+    /** A new text for a note, keeping the old one under Version history. */
+    private fun replaceNote(item: Item, keepText: Boolean) {
+        val old = runCatching { java.io.File(item.value).readText() }.getOrNull().orEmpty()
+        val text = if (keepText) old else ""
+        val file = Storage.newFile(applicationContext, "${item.title}.txt")
+        file.writeText(text)
+        db.replaceFile(item, file.absolutePath, "text/plain", Storage.hashText(text))
+        db.forgetText(item.id)
+        Ocr.sweep(applicationContext)
+        refresh()
+        toast(if (keepText) "Copy made. Open the note to edit it" else "Blank note ready. The old one is under Version history")
+    }
+
     private fun options(position: Int) {
         val item = shown.getOrNull(position) ?: return
         if (cards.selecting) {
@@ -554,10 +580,19 @@ class SubjectActivity : ListActivity() {
         val imp = if (item.fav) "Remove from IMP" else "Mark as IMP"
         val extra = mutableListOf<Pair<String, () -> Unit>>()
         if (item.type == "file") {
-            extra.add("Replace with new version" to {
-                replacing = item
-                pickReplacement.launch(arrayOf("*/*"))
-            })
+            if (item.title == NotesActivity.TITLE && item.mime == "text/plain") {
+                extra.add("Replace note…" to {
+                    menuSheet("Replace note", listOf<Pair<String, () -> Unit>>(
+                        "Edit a copy of this one" to { replaceNote(item, true) },
+                        "Start a completely new one" to { replaceNote(item, false) }
+                    ))
+                })
+            } else {
+                extra.add("Replace with new version" to {
+                    replacing = item
+                    pickReplacement.launch(arrayOf("*/*"))
+                })
+            }
             extra.add("Version history" to { history(item) })
         }
         if (item.mime == "application/pdf") extra.add("Pick pages…" to { pickPages(item) })
@@ -571,7 +606,7 @@ class SubjectActivity : ListActivity() {
                 "Share" to { share(item) }
             ) + extra + listOf<Pair<String, () -> Unit>>(
                 "Rename" to {
-                    askText("Rename", "Name", item.title) {
+                    askText("Rename", "Name", item.title, proper = true) {
                         db.renameItem(item.id, it)
                         refresh()
                     }

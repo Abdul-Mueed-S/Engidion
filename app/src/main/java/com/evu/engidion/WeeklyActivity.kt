@@ -84,12 +84,12 @@ class WeeklyReceiver : BroadcastReceiver() {
 
 class WeeklyActivity : AppCompatActivity() {
 
-    private val adapter = RowAdapter({}, {})
+    private lateinit var board: DashBoard
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setupList("Weekly review", adapter)
+        board = DashBoard(this)
     }
 
     override fun onResume() {
@@ -97,68 +97,95 @@ class WeeklyActivity : AppCompatActivity() {
         build()
     }
 
+    private fun go(target: Class<*>): () -> Unit = { startActivity(Intent(this, target)) }
+
     private fun build() {
         val db = Db.get(this)
         val start = WeeklyReview.weekStart()
-        val end = start + 7L * 24 * 3600 * 1000
+        val end = start + 7L * Dash.DAY
         val now = System.currentTimeMillis()
-        findViewById<MaterialToolbar>(R.id.toolbar).subtitle =
-            "${android.text.format.DateFormat.format("d MMM", start)} – ${android.text.format.DateFormat.format("d MMM", end - 1)}"
+        findViewById<MaterialToolbar>(R.id.toolbar).apply {
+            title = "Weekly review"
+            subtitle = "${android.text.format.DateFormat.format("d MMM", start)} – " +
+                    android.text.format.DateFormat.format("d MMM", end - 1)
+        }
+        board.clear()
 
-        val rows = mutableListOf<Row>()
-        fun add(title: String, detail: String, badge: String, section: String?, flag: Boolean = false) =
-            rows.add(Row(title, detail, badge, grouped = true, section = section, trailing = Trailing.NONE, important = flag))
-
-        // Attendance
+        // Attendance this week
         val target = Attendance.target(this)
         val subjects = db.subjects()
-        var first = true
-        subjects.forEach { s ->
+        val lines = subjects.mapNotNull { s ->
             val week = db.log(s.id).filter { it.time in start until end }
-            if (week.isNotEmpty() || (s.held > 0 && s.attended * 100 < target * s.held)) {
-                val low = s.held > 0 && s.attended * 100 < target * s.held
-                add(
-                    s.name,
-                    (if (week.isNotEmpty()) "${week.count { it.present }} of ${week.size} classes attended  ·  " else "") +
-                            "overall ${Attendance.percent(s)}" + if (low) "  ·  below $target%" else "",
-                    if (low) "!" else "✓", if (first) "Attendance" else null, low
-                )
-                first = false
-            }
+            val low = s.held > 0 && s.attended * 100 < target * s.held
+            if (week.isEmpty() && !low) null
+            else DashLine(
+                s.name,
+                (if (week.isNotEmpty()) "${week.count { it.present }}/${week.size}  ·  " else "") + Attendance.percent(s),
+                low
+            )
         }
         val open = db.pending().size
-        if (open > 0) add("$open unregistered", "Classes waiting for present or absent", "?", if (first) "Attendance" else null, true)
-
-        // Tasks
-        val taskDb = TaskDb.get(this)
-        val tasks = taskDb.all()
-        val weekTasks = tasks.filter { it.due in start until end || (it.every > 0 && it.nextDue() in start until end) }
-        val late = tasks.count { !it.done && it.every == 0 && it.due < now }
-        add(
-            "${weekTasks.count { it.done }} of ${weekTasks.size} finished",
-            "Tasks due this week" + if (late > 0) "  ·  $late overdue" else "",
-            "✓", "Tasks", late > 0
+        board.card(
+            "ATTENDANCE", "${lines.count { it.hot }} low",
+            (if (open > 0) listOf(DashLine("$open unregistered", "present or absent?", true)) else emptyList()) + lines,
+            "No classes marked this week", onClick = go(AttendanceActivity::class.java)
         )
-        val ahead = tasks.filter { !it.done && it.kind.isNotEmpty() && it.nextDue() in end until end + 7L * 24 * 3600 * 1000 }
-        if (ahead.isNotEmpty()) {
-            add("Next week", ahead.sortedBy { it.nextDue() }.take(3).joinToString(" · ") { "${it.title} (${it.kind.lowercase()})" }, "→", null)
-        }
+
+        // Tasks this week
+        val tasks = TaskDb.get(this).all()
+        val weekTasks = tasks.filter { it.due in start until end || (it.every > 0 && it.nextDue() in start until end) }
+        val late = tasks.filter { !it.done && it.every == 0 && it.due < now }
+        board.card(
+            "TASKS", "${weekTasks.count { it.done }}/${weekTasks.size}",
+            late.map { DashLine(it.title, "Overdue", true) } +
+                    weekTasks.filter { !it.done && it.due >= now }.map { Dash.line(it, now) },
+            "No tasks this week", onClick = go(TasksActivity::class.java)
+        )
+
+        // Tests and submissions next week
+        val next = end + 7L * Dash.DAY
+        val ahead = tasks.filter { !it.done && it.kind.isNotEmpty() && it.nextDue() in now until next }
+            .sortedBy { it.nextDue() }
+        board.card(
+            "COMING UP", "${ahead.size}",
+            ahead.map { DashLine("${it.title} (${it.kind.lowercase()})", Dash.label(it.nextDue(), now), Dash.isHot(it.nextDue(), now)) },
+            "No tests or submissions ahead", onClick = go(TasksActivity::class.java)
+        )
 
         // Study
         val sessions = db.studySince(start)
         val total = sessions.sumOf { it.minutes }
-        if (total > 0) {
-            val best = sessions.groupBy { it.subjectId }.maxByOrNull { e -> e.value.sumOf { it.minutes } }
-            val name = best?.let { db.subject(it.key)?.name }
-            add("${total / 60} h ${total % 60} min studied", name?.let { "Most time: $it" } ?: "", "⏱", "Study")
-        } else {
-            add("No study time logged", "Try the study timer", "⏱", "Study")
-        }
+        board.card(
+            "STUDY", "${total / 60} h ${total % 60} m",
+            sessions.groupBy { it.subjectId }.entries
+                .sortedByDescending { e -> e.value.sumOf { it.minutes } }
+                .mapNotNull { e -> db.subject(e.key)?.let { DashLine(it.name, "${e.value.sumOf { s -> s.minutes }} min") } },
+            "No study time logged", onClick = go(StudyActivity::class.java)
+        )
 
         // Library
         val added = db.everyItem().filter { it.added >= start }
-        add("${added.size} file(s) added", added.map { it.subject }.distinct().take(3).joinToString(" · "), "+", "Library")
+        board.card(
+            "LIBRARY", "${added.size}",
+            added.groupBy { it.subject }.entries.sortedByDescending { it.value.size }
+                .map { DashLine(it.key, "${it.value.size} added") },
+            "Nothing added this week"
+        )
 
-        adapter.submit(rows)
+        // Term work
+        val work = TermWork.all(db)
+        val pending = work.filter { !it.signed || !it.survey }
+        board.card(
+            "TERM WORK AND SURVEY", "${work.count { it.signed && it.survey }}/${work.size}",
+            pending.map {
+                DashLine(
+                    it.subject.name,
+                    listOfNotNull("sign".takeIf { _ -> !it.signed }, "survey".takeIf { _ -> !it.survey }).joinToString(" + ")
+                )
+            },
+            if (work.isEmpty()) "No subjects yet" else "All signed and filled",
+            onClick = go(TermWorkActivity::class.java)
+        )
+        board.show()
     }
 }

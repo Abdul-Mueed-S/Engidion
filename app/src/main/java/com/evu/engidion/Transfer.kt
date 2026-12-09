@@ -31,7 +31,9 @@ class Selection(
     val subjects: Set<Long>,
     val tasks: Set<Long>,
     val files: Boolean,
-    val attendance: Boolean
+    val attendance: Boolean,
+    /** Marks, grades, term work, exit survey and study time. Subject packs leave these out. */
+    val marks: Boolean = true
 )
 
 /** One tickable row: a subject, or all the tasks of a semester. */
@@ -153,6 +155,10 @@ fun Context.selectDialog(
         text = "Attendance"
         isChecked = true
     }
+    val marks = CheckBox(this).apply {
+        text = "Marks and study"
+        isChecked = true
+    }
     column.addView(summary)
 
     val boxes = LinkedHashMap<CheckBox, Choice>()
@@ -171,6 +177,7 @@ fun Context.selectDialog(
     }
     files.setOnCheckedChangeListener { _, _ -> update() }
     attendance.setOnCheckedChangeListener { _, _ -> update() }
+    marks.setOnCheckedChangeListener { _, _ -> update() }
 
     val openAtStart = groups.size == 1
     groups.forEach { group ->
@@ -264,6 +271,7 @@ fun Context.selectDialog(
         addView(files, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(attendance, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     })
+    column.addView(marks)
 
     val replace = replaceLabel?.let { text ->
         CheckBox(this).apply { this.text = text }.also { column.addView(it) }
@@ -271,7 +279,7 @@ fun Context.selectDialog(
 
     val dialog = MaterialAlertDialogBuilder(this)
         .setTitle(title)
-        .setView(ScrollView(this).apply { addView(column) })
+        .setView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(column) })
         .setPositiveButton(okLabel) { _, _ ->
             val chosen = boxes.filter { it.key.isChecked }.values
             onOk(
@@ -279,7 +287,8 @@ fun Context.selectDialog(
                     chosen.filter { it.kind == 's' }.flatMap { it.ids }.toSet(),
                     chosen.filter { it.kind == 't' }.flatMap { it.ids }.toSet(),
                     files.isChecked,
-                    attendance.isChecked
+                    attendance.isChecked,
+                    marks.isChecked
                 ),
                 replace?.isChecked == true
             )

@@ -5,7 +5,9 @@ import android.app.Application
 import android.content.res.Resources
 import android.os.Bundle
 import android.view.MenuItem
+import android.view.KeyEvent
 import android.view.View
+import android.view.Window
 import android.widget.EditText
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
@@ -18,6 +20,7 @@ import com.google.android.material.floatingactionbutton.ExtendedFloatingActionBu
 class App : Application() {
 
     private val versions = HashMap<Activity, Int>()
+    private val looks = HashMap<Activity, String>()
     private val decorated = HashSet<Activity>()
 
     override fun onCreate() {
@@ -33,27 +36,68 @@ class App : Application() {
                 if (activity is ShareActivity || activity is CaptureActivity || activity.javaClass.`package`?.name != packageName) return
                 apply(activity)
                 versions[activity] = AppPrefs.version(activity)
+                looks[activity] = AppPrefs.themeName(activity)
             }
 
             override fun onActivityResumed(activity: Activity) {
                 val version = versions[activity] ?: return
-                if (version != AppPrefs.version(activity)) {
+                // The dark / light schedule may have switched while the screen was away
+                if (version != AppPrefs.version(activity) ||
+                    (AppPrefs.mode(activity) == "schedule" && looks[activity] != AppPrefs.themeName(activity))
+                ) {
                     activity.recreate()
                     return
                 }
                 if (decorated.add(activity)) decorate(activity)
+                Reveal.play(activity)
             }
 
             override fun onActivityDestroyed(activity: Activity) {
                 versions.remove(activity)
+                looks.remove(activity)
                 decorated.remove(activity)
             }
 
-            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStarted(activity: Activity) {
+                if (activity is ShareActivity || activity is CaptureActivity || activity.javaClass.`package`?.name != packageName) return
+                shortcuts(activity)
+            }
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         })
+    }
+
+    /**
+     * Hardware keyboard: Ctrl+N adds, Ctrl+F searches, Esc goes back. Does nothing without a keyboard.
+     */
+    private fun shortcuts(activity: Activity) {
+        val window = activity.window
+        if (window.callback is KeyShortcuts) return
+        window.callback = KeyShortcuts(activity, window.callback)
+    }
+
+    private class KeyShortcuts(
+        private val activity: Activity,
+        private val base: Window.Callback
+    ) : Window.Callback by base {
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                    (activity as? androidx.activity.ComponentActivity)?.onBackPressedDispatcher?.onBackPressed()
+                    return true
+                }
+                if (event.isCtrlPressed) {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_N -> activity.findViewById<View>(R.id.fab)
+                            ?.takeIf { it.isShown }?.let { it.performClick(); return true }
+                        KeyEvent.KEYCODE_F -> activity.findViewById<EditText>(R.id.search)
+                            ?.takeIf { it.isShown }?.let { it.requestFocus(); return true }
+                    }
+                }
+            }
+            return base.dispatchKeyEvent(event)
+        }
     }
 
     private fun decorate(activity: Activity) {
@@ -71,10 +115,20 @@ class App : Application() {
         if (activity is MainActivity || activity is SubjectActivity || activity is TasksActivity) {
             val fab = activity.findViewById<ExtendedFloatingActionButton>(R.id.fab)
             fun updateIcon() {
-                if (fab.text.contains("selected")) fab.icon = null
-                else fab.setIconResource(R.drawable.ic_plus)
+                if (fab.text.contains("selected")) {
+                    fab.icon = null
+                    fab.extend()
+                } else fab.setIconResource(R.drawable.ic_plus)
             }
             updateIcon()
+            // The button folds into a plain plus while you scroll down and opens again going up
+            activity.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.list)
+                ?.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+                    override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                        if (fab.icon == null) return
+                        if (dy > 6) fab.shrink() else if (dy < -6) fab.extend()
+                    }
+                })
             fab.doAfterTextChanged { updateIcon() }
         }
 
@@ -118,6 +172,13 @@ class App : Application() {
             val chosen = AppPrefs.get(activity, "role_${role.key}", "")
             role.choices.find { it.name == chosen }?.let { theme.applyStyle(it.style, true) }
         }
+
+        // The window's own background was fixed before this theme was chosen, so it is set again here
+        val background = android.util.TypedValue()
+        if (theme.resolveAttribute(android.R.attr.colorBackground, background, true)) {
+            activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.data))
+        }
+        activity.window.setWindowAnimations(R.style.Anim_Engidion_Screen)
 
         val scale = AppPrefs.TEXT_SIZES[AppPrefs.get(activity, "text_size", "Normal")] ?: 1f
         val resources = activity.resources

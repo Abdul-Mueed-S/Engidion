@@ -83,6 +83,13 @@ class AttendanceWidget : AppWidgetProvider() {
             if (subject == null) {
                 views.setTextViewText(R.id.att_name, "No subjects")
                 views.setTextViewText(R.id.att_status, "Add one in Engidion")
+                views.setOnClickPendingIntent(
+                    R.id.att_status,
+                    PendingIntent.getActivity(
+                        context, 0, Intent(context, MainActivity::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                )
                 views.setViewVisibility(R.id.att_buttons, View.GONE)
                 views.setViewVisibility(R.id.att_undo, View.GONE)
                 manager.updateAppWidget(widget, views)
@@ -91,6 +98,12 @@ class AttendanceWidget : AppWidgetProvider() {
             prefs(context).edit().putLong("subject_$widget", subject.id).apply()
 
             views.setTextViewText(R.id.att_name, subject.name)
+            val openAttendance = PendingIntent.getActivity(
+                context, 0, Intent(context, AttendanceActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.att_name, openAttendance)
+            views.setOnClickPendingIntent(R.id.att_status, openAttendance)
             val status = Attendance.status(subject, Attendance.target(context))
             views.setTextViewText(R.id.att_status, "${Attendance.percent(subject)}  ·  $status")
             views.setViewVisibility(R.id.att_buttons, View.VISIBLE)

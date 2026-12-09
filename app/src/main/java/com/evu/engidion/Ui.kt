@@ -9,6 +9,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +18,7 @@ import android.widget.AutoCompleteTextView
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.app.Activity
@@ -89,9 +91,47 @@ class RowAdapter(
         )
     }
 
+    private var recycler: RecyclerView? = null
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        recycler = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        recycler = null
+    }
+
+    /**
+     * Cards morph into their new places when the order, search or filter changes. A list that was
+     * empty rises into view, one card after another.
+     */
     fun submit(newRows: List<Row>) {
-        rows = newRows.toMutableList()
-        notifyDataSetChanged()
+        val old = rows
+        val fresh = newRows.toMutableList()
+        rows = fresh
+        val ids = fresh.map { it.id }
+        val canDiff = old.isNotEmpty() && fresh.isNotEmpty() && ids.all { it != 0L } &&
+                ids.toSet().size == ids.size && old.map { it.id }.let { o -> o.all { it != 0L } && o.toSet().size == o.size }
+        if (canDiff) {
+            androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
+                override fun getOldListSize() = old.size
+                override fun getNewListSize() = fresh.size
+                override fun areItemsTheSame(o: Int, n: Int) = old[o].id == fresh[n].id
+                override fun areContentsTheSame(o: Int, n: Int) = old[o] == fresh[n]
+            }).dispatchUpdatesTo(this)
+            // Rounded corners depend on the neighbours, so every card checks itself again
+            notifyItemRangeChanged(0, fresh.size, "refresh")
+        } else {
+            notifyDataSetChanged()
+            if (old.isEmpty() && fresh.isNotEmpty()) {
+                recycler?.let {
+                    it.layoutAnimation = android.view.animation.LayoutAnimationController(
+                        android.view.animation.AnimationUtils.loadAnimation(it.context, R.anim.item_rise), 0.07f
+                    )
+                    it.scheduleLayoutAnimation()
+                }
+            }
+        }
     }
 
     fun ids(): List<Long> = rows.map { it.id }
@@ -201,6 +241,23 @@ class RowAdapter(
         }
 
         holder.card.setOnClickListener { onClick(holder.bindingAdapterPosition) }
+        // The card sinks a little under your finger and springs back
+        holder.card.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    v.animate().scaleX(0.975f).scaleY(0.975f).setDuration(110).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+            }
+            false
+        }
+        // Keyboard: Tab to a row, Enter to open. Mouse: right click does what a long press does
+        holder.card.isFocusable = true
+        holder.card.setOnContextClickListener {
+            if (!draggable) (onHold ?: onLongClick)(holder.bindingAdapterPosition)
+            true
+        }
         if (draggable) {
             // Consumed so that releasing a held card does not also count as a tap
             holder.card.setOnLongClickListener { true }
@@ -281,7 +338,34 @@ object Drafts {
     fun clear(c: Context, key: String) = prefs(c).edit().remove(key).apply()
 }
 
-class Field(val hint: String, val initial: String = "", val multiline: Boolean = false)
+class Field(
+    val hint: String,
+    val initial: String = "",
+    val multiline: Boolean = false,
+    val required: Boolean = false,
+    val number: Boolean = false,
+    val help: String? = null,
+    /** Saved with a capital at the start of each word. For names and titles, not for text or links. */
+    val proper: Boolean = false
+)
+
+private val ROMAN = setOf("ii", "iii", "iv", "vi", "vii", "viii", "ix")
+private val SMALL_WORDS = setOf("a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the", "to", "vs", "with")
+
+/**
+ * Proper case for names and titles: every word starts with a capital, small words such as "of" stay
+ * small, roman numerals (ii, iv) become capitals, and words you typed with capitals (BEEE, iOS) stay as they are.
+ */
+fun String.properCase(): String = Regex("\\p{L}[\\p{L}\\p{N}']*").replace(trim()) { m ->
+    val word = m.value
+    if (word.lowercase() in ROMAN && word == word.lowercase()) {
+        word.uppercase()
+    } else if (m.range.first > 0 && word.lowercase() in SMALL_WORDS && word.drop(1) == word.drop(1).lowercase()) {
+        word.lowercase()
+    } else {
+        word.replaceFirstChar { it.uppercase() }
+    }
+}
 
 private fun Context.editField(field: Field, text: String) = EditText(this).apply {
     hint = field.hint
@@ -293,6 +377,22 @@ private fun Context.editField(field: Field, text: String) = EditText(this).apply
         gravity = Gravity.TOP or Gravity.START
     } else {
         setSingleLine()
+        if (field.number) inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+    }
+}
+
+/** A field with its explanation under it, when it has one. */
+private fun Context.fieldView(field: Field, input: EditText): View {
+    val help = field.help ?: return input
+    return LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(input)
+        addView(TextView(context).apply {
+            text = help
+            textSize = 12f
+            setTextColor(getColor(R.color.text_muted))
+            setPadding(0, 0, 0, (8 * resources.displayMetrics.density).toInt())
+        })
     }
 }
 
@@ -305,6 +405,7 @@ fun Context.formDialog(
     fields: List<Field>,
     draft: String? = null,
     onClose: () -> Unit = {},
+    validate: (List<String>) -> Pair<Int, String>? = { null },
     onOk: (List<String>) -> Unit
 ) {
     val saved = draft?.let { Drafts.get(this, it) }?.takeIf { it.size == fields.size }
@@ -312,7 +413,10 @@ fun Context.formDialog(
     var finished = false
     val builder = MaterialAlertDialogBuilder(this)
         .setTitle(title)
-        .setView(padded(*inputs.toTypedArray()))
+        .setView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(padded(*fields.mapIndexed { i, f -> fieldView(f, inputs[i]) }.toTypedArray()))
+        })
         .setPositiveButton("Save", null)
         .setNegativeButton("Cancel", null)
         .setOnDismissListener {
@@ -330,11 +434,37 @@ fun Context.formDialog(
         }
     }
     val dialog = builder.show()
+    // Enter on a keyboard saves, from any single-line field
+    inputs.forEachIndexed { i, input ->
+        if (!fields[i].multiline) {
+            input.setOnKeyListener { _, code, event ->
+                if (code == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP) {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                }
+                code == KeyEvent.KEYCODE_ENTER
+            }
+        }
+    }
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-        val values = inputs.map { it.text.toString().trim() }
-        if (values.first().isEmpty()) {
-            inputs.first().error = "Required"
-        } else {
+        val values = inputs.mapIndexed { i, input ->
+            val text = input.text.toString().trim()
+            if (fields[i].proper) text.properCase() else text
+        }
+        var bad = false
+        // Every required field is flagged at once and the dialog stays open with the input kept
+        inputs.forEachIndexed { i, input ->
+            if ((i == 0 || fields[i].required) && values[i].isEmpty()) {
+                input.error = "This field is required"
+                bad = true
+            }
+        }
+        if (!bad) {
+            validate(values)?.let { (index, message) ->
+                inputs[index].error = message
+                bad = true
+            }
+        }
+        if (!bad) {
             finished = true
             if (draft != null) Drafts.clear(this, draft)
             dialog.dismiss()
@@ -349,8 +479,9 @@ fun Context.askText(
     hint: String,
     initial: String = "",
     draft: String? = null,
+    proper: Boolean = false,
     onOk: (String) -> Unit
-) = formDialog(title, listOf(Field(hint, initial)), draft) { onOk(it.first()) }
+) = formDialog(title, listOf(Field(hint, initial, proper = proper)), draft) { onOk(it.first()) }
 
 fun Context.subjectDialog(
     subject: Subject?,
@@ -386,9 +517,9 @@ fun Context.subjectDialog(
                 finished = true
                 if (subject == null) Drafts.clear(this, "subject")
                 onSave(
-                    text,
+                    text.properCase(),
                     category.text.toString().trim()
-                        .takeIf { it != ALL_CHIP && it != NEW_CHIP }.orEmpty()
+                        .takeIf { it != ALL_CHIP && it != NEW_CHIP }.orEmpty().properCase()
                 )
             }
         }
@@ -446,12 +577,19 @@ fun EditText.onTextChanged(action: () -> Unit) {
     })
 }
 
-fun View.padForSystemBars() {
+/**
+ * Keeps content clear of the system bars. On a wide screen (landscape, tablet) the content is
+ * centred and no wider than [maxDp], so lines of text stay readable.
+ */
+fun View.padForSystemBars(maxDp: Int = 640) {
     ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
         val bars = insets.getInsets(
             WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
         )
-        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        val metrics = view.resources.displayMetrics
+        val max = maxDp * metrics.density
+        val extra = if (metrics.widthPixels > max) ((metrics.widthPixels - max) / 2).toInt() else 0
+        view.setPadding(maxOf(bars.left, extra), bars.top, maxOf(bars.right, extra), bars.bottom)
         insets
     }
 }

@@ -60,11 +60,22 @@ class ThemesActivity : AppCompatActivity() {
             }
         }
 
-        val summary = if (auto) "Tap one light and one dark theme above"
-        else "The theme you tap above is always used"
-        add(Row("Match system light / dark", summary, "", trailing = Trailing.SWITCH,
-            checked = auto, grouped = true, section = "System")) {
-            change("auto", if (auto) "off" else "on")
+        val mode = AppPrefs.mode(this)
+        add(Row("Light / dark mode", if (auto) "Tap one light and one dark theme above"
+        else "The theme you tap above is always used", "", trailing = Trailing.TEXT, grouped = true,
+            section = "Light / dark",
+            label = when (mode) { "on" -> "System"; "schedule" -> "Schedule"; else -> "Off" })) {
+            menuSheet("Light / dark mode", listOf<Pair<String, () -> Unit>>(
+                "Off (always the theme I tapped)" to { change("auto", "off") },
+                "Match the system" to { change("auto", "on") },
+                "Dark at night (set the times)" to { change("auto", "schedule") }
+            ))
+        }
+        if (mode == "schedule") {
+            add(Row("Dark from", "The dark theme starts at this time", "", trailing = Trailing.TEXT, grouped = true,
+                label = minutesLabel(AppPrefs.darkFrom(this)))) { pickTime("Dark from", "dark_from", AppPrefs.darkFrom(this)) }
+            add(Row("Light from", "The light theme starts at this time", "", trailing = Trailing.TEXT, grouped = true,
+                label = minutesLabel(AppPrefs.lightFrom(this)))) { pickTime("Light from", "light_from", AppPrefs.lightFrom(this)) }
         }
 
         AppPrefs.ROLES.forEachIndexed { index, role ->
@@ -91,9 +102,28 @@ class ThemesActivity : AppCompatActivity() {
         adapter.submit(rows)
     }
 
+    private var touchX = 0f
+    private var touchY = 0f
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.action == android.view.MotionEvent.ACTION_DOWN) {
+            touchX = event.rawX
+            touchY = event.rawY
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     private fun change(key: String, value: String?) {
+        // The new look grows out of the spot you tapped
+        Reveal.capture(this, touchX, touchY)
         AppPrefs.set(this, key, value)
         recreate()
+    }
+
+    private fun pickTime(title: String, key: String, minutes: Int) {
+        android.app.TimePickerDialog(this, { _, hour, minute ->
+            change(key, "${hour * 60 + minute}")
+        }, minutes / 60, minutes % 60, true).apply { setTitle(title) }.show()
     }
 
     private fun pick(title: String, options: List<String>, key: String) {

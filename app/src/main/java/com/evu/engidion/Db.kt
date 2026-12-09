@@ -60,7 +60,7 @@ class FileHit(val item: Item, val subjectId: Long, val subject: String, val sem:
 data class Mark(val id: Long, val time: Long, val present: Boolean)
 
 class Db private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, "vault.db", null, 7) {
+    SQLiteOpenHelper(context, "vault.db", null, 8) {
 
     companion object {
         private const val ITEM_COLUMNS = "SELECT id, title, type, value, mime, unit, fav FROM items"
@@ -77,7 +77,7 @@ class Db private constructor(private val context: Context) :
             "CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, subject_id INTEGER NOT NULL, " +
                     "title TEXT NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL, mime TEXT NOT NULL)"
         )
-        onUpgrade(db, 1, 7)
+        onUpgrade(db, 1, 8)
     }
 
     // Each step runs once, in order, inside one transaction
@@ -136,6 +136,12 @@ class Db private constructor(private val context: Context) :
                         "path TEXT NOT NULL, mime TEXT NOT NULL, time INTEGER NOT NULL)"
             )
         }
+        if (oldVersion < 8) {
+            db.execSQL(
+                "CREATE TABLE termwork(subject_id INTEGER PRIMARY KEY, signed INTEGER NOT NULL DEFAULT 0, " +
+                        "survey INTEGER NOT NULL DEFAULT 0)"
+            )
+        }
     }
 
     private fun <T> query(sql: String, vararg args: String, map: (Cursor) -> T): List<T> =
@@ -175,7 +181,7 @@ class Db private constructor(private val context: Context) :
 
     fun subjects(): List<Subject> {
         val sem = Semester.current(context)
-        return allSubjects().filter { it.sem == sem }
+        return HomeSort.apply(context, allSubjects().filter { it.sem == sem })
     }
 
     fun subject(id: Long): Subject? = allSubjects().find { it.id == id }
@@ -249,6 +255,17 @@ class Db private constructor(private val context: Context) :
         }
     }
 
+    /** Removes the dated entries of a subject but keeps its attended and held counts. */
+    fun clearLog(subjectId: Long) {
+        writableDatabase.delete("attendance_log", "subject_id=?", arrayOf("$subjectId"))
+    }
+
+    /** Sets the counts to zero and removes every dated entry. */
+    fun resetAttendance(subjectId: Long) = transaction {
+        clearLog(subjectId)
+        setAttendance(subjectId, 0, 0)
+    }
+
     /** Forgets the subject for good. Use [trashSubject] for a delete the user can undo. */
     fun deleteSubject(id: Long) {
         query("$ITEM_COLUMNS WHERE subject_id=?", "$id") { item(it) }.forEach { deleteItem(it) }
@@ -258,6 +275,7 @@ class Db private constructor(private val context: Context) :
         writableDatabase.delete("study", "subject_id=?", arrayOf("$id"))
         writableDatabase.delete("assess", "subject_id=?", arrayOf("$id"))
         writableDatabase.delete("grades", "subject_id=?", arrayOf("$id"))
+        writableDatabase.delete("termwork", "subject_id=?", arrayOf("$id"))
         writableDatabase.delete("subjects", "id=?", arrayOf("$id"))
     }
 
@@ -274,7 +292,7 @@ class Db private constructor(private val context: Context) :
 
     fun addItem(
         subjectId: Long, title: String, type: String, value: String, mime: String,
-        unit: String = "", fav: Boolean = false
+        unit: String = "", fav: Boolean = false, hash: String = ""
     ): Long {
         return writableDatabase.insert("items", null, ContentValues().apply {
             put("subject_id", subjectId)
@@ -285,6 +303,7 @@ class Db private constructor(private val context: Context) :
             put("unit", unit)
             put("fav", if (fav) 1 else 0)
             put("added", System.currentTimeMillis())
+            if (hash.isNotEmpty()) put("hash", hash)
         })
     }
 
@@ -314,6 +333,19 @@ class Db private constructor(private val context: Context) :
     fun duplicate(subjectId: Long, hash: String): Item? = query(
         "$ITEM_COLUMNS WHERE subject_id=? AND trashed=0 AND hash=? LIMIT 1", "$subjectId", hash
     ) { item(it) }.firstOrNull()
+
+    /** A link of this subject that points to the same address, if there is one. */
+    fun duplicateLink(subjectId: Long, url: String): Item? {
+        fun key(u: String) = u.trim().trimEnd('/').lowercase()
+        return items(subjectId).firstOrNull { it.type == "link" && key(it.value) == key(url) }
+    }
+
+    /** Files saved before duplicate checks existed, which have no fingerprint yet. */
+    fun unhashed(): List<Item> = query("$ITEM_COLUMNS WHERE type='file' AND trashed=0 AND hash=''") { item(it) }
+
+    /** Points a link at its newer address. */
+    fun setLinkValue(id: Long, url: String) =
+        updateRow("items", id, ContentValues().apply { put("value", url) })
 
     fun versions(itemId: Long): List<Version> = query(
         "SELECT id, item_id, path, mime, time FROM versions WHERE item_id=? ORDER BY id DESC", "$itemId"
@@ -406,6 +438,11 @@ class Db private constructor(private val context: Context) :
         })
     }
 
+    /** Every study session of one subject. */
+    fun studyFor(subjectId: Long): List<Study> = query(
+        "SELECT subject_id, start, minutes FROM study WHERE subject_id=? ORDER BY start", "$subjectId"
+    ) { Study(it.getLong(0), it.getLong(1), it.getInt(2)) }
+
     fun studySince(since: Long): List<Study> = query(
         "SELECT st.subject_id, st.start, st.minutes FROM study st " +
                 "JOIN subjects s ON s.id = st.subject_id WHERE s.trashed = 0 AND st.start >= ?",
@@ -453,6 +490,25 @@ class Db private constructor(private val context: Context) :
                 put("subject_id", subjectId)
                 put("credits", credits)
                 put("points", points)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    // ---- Term work and exit survey ------------------------------------------------
+
+    /** Whether the term-work sheet is signed and the exit survey is filled, for one subject. */
+    fun termwork(subjectId: Long): Pair<Boolean, Boolean> = query(
+        "SELECT signed, survey FROM termwork WHERE subject_id=?", "$subjectId"
+    ) { (it.getInt(0) == 1) to (it.getInt(1) == 1) }.firstOrNull() ?: (false to false)
+
+    fun setTermwork(subjectId: Long, signed: Boolean, survey: Boolean) {
+        writableDatabase.insertWithOnConflict(
+            "termwork", null,
+            ContentValues().apply {
+                put("subject_id", subjectId)
+                put("signed", if (signed) 1 else 0)
+                put("survey", if (survey) 1 else 0)
             },
             SQLiteDatabase.CONFLICT_REPLACE
         )
@@ -536,6 +592,11 @@ class Db private constructor(private val context: Context) :
             },
             SQLiteDatabase.CONFLICT_REPLACE
         )
+    }
+
+    /** Forgets the indexed text of one item, so it is read again at the next sweep. */
+    fun forgetText(itemId: Long) {
+        writableDatabase.delete("ocr", "item_id=?", arrayOf("$itemId"))
     }
 
     fun clearText() {

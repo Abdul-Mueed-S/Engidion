@@ -28,22 +28,30 @@ class MainActivity : ListActivity() {
     private lateinit var drawer: DrawerLayout
     private lateinit var cards: CardController
 
-    private val sorts = listOf(
-        "Name A–Z", "Name Z–A", "Date created (ascending)", "Date created (descending)",
-        "Most items", Sorting.MANUAL
-    )
+    private val sorts = HomeSort.OPTIONS
 
     private var semestersOpen = false
 
     private val semesters = (1..Semester.COUNT).map { "Sem $it" }
 
+    private val pickPack =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) startImport(uri, "from a shared subject") { changed() }
+        }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyLayout()
+        refresh()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        findViewById<View>(R.id.root).padForSystemBars()
+        findViewById<View>(R.id.root).padForSystemBars(Int.MAX_VALUE)
         drawer = findViewById(R.id.drawer)
-        findViewById<View>(R.id.drawer_list).padForSystemBars()
+        findViewById<View>(R.id.drawer_list).padForSystemBars(Int.MAX_VALUE)
         setupHeader()
         closeDrawerOnBack()
 
@@ -90,8 +98,11 @@ class MainActivity : ListActivity() {
 
     private fun applyLayout() {
         val mode = HomeLayout.mode(this)
+        // More columns when the screen is wide, such as in landscape
+        val width = resources.configuration.screenWidthDp
+        val spans = if (mode == "Grid") maxOf(2, width / 180) else if (width >= 600) 2 else 1
         findViewById<RecyclerView>(R.id.list).layoutManager =
-            if (mode == "Grid") GridLayoutManager(this, 2) else LinearLayoutManager(this)
+            if (spans > 1) GridLayoutManager(this, spans) else LinearLayoutManager(this)
         adapter.tile = mode == "Grid"
         adapter.compact = mode == "Compact"
     }
@@ -134,6 +145,7 @@ class MainActivity : ListActivity() {
         ClassAlerts.rescheduleAll(this)
         WeeklyReview.schedule(this)
         Ocr.sweep(this)
+        Storage.backfill(this)
     }
 
     private fun buildDrawer() {
@@ -181,6 +193,7 @@ class MainActivity : ListActivity() {
         items.addView(sectionLabel("Track"))
         add(Icons.ATTENDANCE, "Attendance") { go(AttendanceActivity::class.java) }
         add(Icons.SIGMA, "Marks and grades") { go(MarksActivity::class.java) }
+        add(Icons.TASKS, "Term work and survey") { go(TermWorkActivity::class.java) }
         add(Icons.TIMER, "Study timer") { go(StudyActivity::class.java) }
         add(Icons.WAVE, "Weekly review") { go(WeeklyActivity::class.java) }
 
@@ -201,18 +214,14 @@ class MainActivity : ListActivity() {
         }
 
         items.addView(sectionLabel("App"))
+        add(Icons.MOVE_IN, "Import subject pack") {
+            drawer.closeDrawers()
+            pickPack.launch(arrayOf("*/*"))
+        }
         add(Icons.SETTINGS, "Settings") { go(SettingsActivity::class.java) }
     }
 
-    private fun sorted(list: List<Subject>) = when (Sorting.choice(this, "subjects", sorts)) {
-        "Name Z–A" -> list.reversed()
-        // Ids only ever increase, so they give the order of creation
-        "Date created (ascending)" -> list.sortedBy { it.id }
-        "Date created (descending)" -> list.sortedByDescending { it.id }
-        "Most items" -> list.sortedByDescending { it.count }
-        Sorting.MANUAL -> Sorting.manual(this, "order_subjects", list) { it.id }
-        else -> list
-    }
+    private fun sorted(list: List<Subject>) = HomeSort.apply(this, list)
 
     private fun categories() = db.subjects().map { it.category }
         .filter { it.isNotEmpty() }.distinct().sorted()

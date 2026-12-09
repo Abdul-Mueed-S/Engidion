@@ -20,6 +20,25 @@ const val ALL_CHIP = "All"
 const val NEW_CHIP = "+"
 
 /** Remembers each list's sort choice and hand-made order. */
+/** The order the user chose on the home screen. Every list of subjects in the app follows it. */
+object HomeSort {
+    val OPTIONS = listOf(
+        "Name A–Z", "Name Z–A", "Date created (ascending)", "Date created (descending)",
+        "Most items", Sorting.MANUAL
+    )
+
+    fun apply(c: Context, list: List<Subject>): List<Subject> = when (Sorting.choice(c, "subjects", OPTIONS)) {
+        "Name A–Z" -> list.sortedBy { it.name.lowercase() }
+        "Name Z–A" -> list.sortedByDescending { it.name.lowercase() }
+        // Ids only ever increase, so they give the order of creation
+        "Date created (ascending)" -> list.sortedBy { it.id }
+        "Date created (descending)" -> list.sortedByDescending { it.id }
+        "Most items" -> list.sortedByDescending { it.count }
+        Sorting.MANUAL -> Sorting.manual(c, "order_subjects", list) { it.id }
+        else -> list
+    }
+}
+
 object Sorting {
     const val MANUAL = "My order"
 
@@ -291,7 +310,7 @@ fun Context.pickCategory(existing: List<String>, onPick: (String) -> Unit) {
 }
 
 fun Context.newCategory(initial: String = "", onName: (String) -> Unit) {
-    askText("Category name", "Your own name", initial) {
+    askText("Category name", "Your own name", initial, proper = true) {
         if (it == ALL_CHIP || it == NEW_CHIP) toast("That name is reserved") else onName(it)
     }
 }

@@ -62,6 +62,14 @@ class CaptureActivity : AppCompatActivity() {
             unit = savedInstanceState.getString("unit").orEmpty()
             return
         }
+        // A widget pinned to a subject skips the questions and saves straight to it
+        val pinned = intent.getLongExtra("subject", 0L)
+        val target = if (pinned != 0L) db.subject(pinned) else null
+        if (target != null) {
+            toast("To ${target.name}")
+            start(target.id, "")
+            return
+        }
         val subjects = db.subjects().sortedByDescending { it.opened }
         if (subjects.isEmpty()) {
             toast("Add a subject first")
@@ -92,7 +100,7 @@ class CaptureActivity : AppCompatActivity() {
                 existing.map { name -> name to { start(id, name) } } +
                 listOf<Pair<String, () -> Unit>>(
                     "New category…" to {
-                        askText("New category", "Category name") {
+                        askText("New category", "Category name", proper = true) {
                             if (it == ALL_CHIP || it == NEW_CHIP) {
                                 toast("That name is reserved")
                                 chooseCategory(id)
@@ -141,22 +149,24 @@ class CaptureActivity : AppCompatActivity() {
                 }
             }
             "link" -> formDialog(
-                "Add link", listOf(Field("Paste URL"), Field("Name (optional)")),
+                "Add link", listOf(Field("Paste URL"), Field("Name (optional)", proper = true)),
                 draft = "link:$id", onClose = { if (!isFinishing && !saving) finish() }
             ) { values ->
                 saving = true
                 val url = if (values[0].contains("://")) values[0] else "https://${values[0]}"
-                db.addItem(id, values[1].ifEmpty { url }, "link", url, "link", category)
-                done("Link saved")
+                done(
+                    if (Storage.addLink(this, id, values[1].ifEmpty { url }, url, category)) "Link saved"
+                    else "That link was already in this subject"
+                )
             }
             else -> formDialog(
-                "Quick note", listOf(Field("Title"), Field("Note", multiline = true)),
+                "Quick note", listOf(Field("Title", proper = true), Field("Note", multiline = true)),
                 draft = "note:$id", onClose = { if (!isFinishing && !saving) finish() }
             ) { values ->
                 saving = true
-                Storage.saveNote(this, id, values[0], values[1], category)
+                val added = Storage.saveNote(this, id, values[0], values[1], category)
                 Ocr.sweep(this)
-                done("Note saved")
+                done(if (added) "Note saved" else "That note was already in this subject")
             }
         }
     }
@@ -166,23 +176,76 @@ class CaptureActivity : AppCompatActivity() {
 
 /** Four buttons on the home screen: scan, photo, note and link. */
 class CaptureWidget : AppWidgetProvider() {
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val views = RemoteViews(context.packageName, R.layout.widget_capture)
-        listOf(
-            R.id.cap_scan to "scan", R.id.cap_photo to "photo",
-            R.id.cap_note to "note", R.id.cap_link to "link"
-        ).forEachIndexed { i, (view, mode) ->
-            val intent = Intent(context, CaptureActivity::class.java)
-                .putExtra("mode", mode)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            views.setOnClickPendingIntent(
-                view,
-                PendingIntent.getActivity(
-                    context, 900 + i, intent,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        ids.forEach { update(context, manager, it) }
+    }
+
+    override fun onDeleted(context: Context, ids: IntArray) {
+        val editor = prefs(context).edit()
+        ids.forEach { editor.remove("w_$it") }
+        editor.apply()
+    }
+
+    companion object {
+        private fun prefs(context: Context) =
+            context.getSharedPreferences("capture_widgets", Context.MODE_PRIVATE)
+
+        /** The subject this widget is pinned to, or 0 when it asks every time. */
+        fun pinned(context: Context, widgetId: Int) = prefs(context).getLong("w_$widgetId", 0L)
+
+        fun pin(context: Context, widgetId: Int, subjectId: Long) =
+            prefs(context).edit().putLong("w_$widgetId", subjectId).apply()
+
+        fun update(context: Context, manager: AppWidgetManager, id: Int) {
+            val views = RemoteViews(context.packageName, R.layout.widget_capture)
+            val subject = pinned(context, id)
+            listOf(
+                R.id.cap_scan to "scan", R.id.cap_photo to "photo",
+                R.id.cap_note to "note", R.id.cap_link to "link"
+            ).forEachIndexed { i, (view, mode) ->
+                val intent = Intent(context, CaptureActivity::class.java)
+                    .putExtra("mode", mode)
+                    .putExtra("subject", subject)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                views.setOnClickPendingIntent(
+                    view,
+                    PendingIntent.getActivity(
+                        context, 900 + i + id * 10, intent,
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    )
                 )
-            )
+            }
+            manager.updateAppWidget(id, views)
         }
-        ids.forEach { manager.updateAppWidget(it, views) }
+    }
+}
+
+/** Shown when the capture widget is added: pin it to one subject, or ask every time. */
+class CaptureConfigActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val id = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
+        )
+        setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish()
+            return
+        }
+        val subjects = Db.get(this).subjects()
+        fun choose(subjectId: Long) {
+            CaptureWidget.pin(this, id, subjectId)
+            CaptureWidget.update(this, AppWidgetManager.getInstance(this), id)
+            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+            finish()
+        }
+        menuSheet(
+            "Save captures to",
+            listOf<Pair<String, () -> Unit>>("Ask every time" to { choose(0L) }) +
+                    subjects.map { s -> s.name to { choose(s.id) } },
+            icon = { if (it == 0) Icons.PLUS else Icons.FOLDER },
+            onCancel = { finish() }
+        )
     }
 }

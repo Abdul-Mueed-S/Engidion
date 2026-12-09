@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -16,6 +17,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -26,35 +28,49 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <activity android:name=".SubjectActivity" android:exported="false" />
-        <activity android:name=".AttendanceActivity" android:exported="false" />
-        <activity android:name=".SettingsActivity" android:exported="false" />
-        <activity android:name=".ThemesActivity" android:exported="false" />
-        <activity android:name=".BackupActivity" android:exported="false" />
-        <activity android:name=".TransferActivity" android:exported="false" />
-        <activity android:name=".TasksActivity" android:exported="false" />
-        <activity android:name=".TodayActivity" android:exported="false" />
-        <activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".TrashActivity" android:exported="false" />
-        <activity android:name=".TimetableActivity" android:exported="false" />
-        <activity android:name=".CalendarActivity" android:exported="false" />
-        <activity android:name=".AssignmentsActivity" android:exported="false" />
-        <activity android:name=".StudyActivity" android:exported="false" />
-        <activity android:name=".MarksActivity" android:exported="false" />
-        <activity android:name=".SubjectMarksActivity" android:exported="false" />
-        <activity android:name=".WeeklyActivity" android:exported="false" />
-        <activity android:name=".CollectionsActivity" android:exported="false" />
-        <activity android:name=".CollectionActivity" android:exported="false" />
+        <activity android:name=".SubjectActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".AttendanceActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".ThemesActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".BackupActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".TransferActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".TasksActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".TodayActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".SearchActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".TrashActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".TimetableActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".CalendarActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".AssignmentsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".StudyActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".MarksActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".SubjectMarksActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".WeeklyActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".TermWorkActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".TimerActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".CollectionsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".CollectionActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
 
         <activity
             android:name=".CaptureActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@style/Theme.Engidion.Share" />
 
         <activity
+            android:name=".CaptureConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Engidion.Share">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".NotesActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+
+        <activity
             android:name=".ShareActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="Engidion"
@@ -64,6 +80,17 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Tapping a .engidion subject pack in a file manager or download -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.engidion" />
             </intent-filter>
         </activity>
 
@@ -98,6 +125,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_tasks_info" />
+        </receiver>
+
+        <receiver android:name=".TodayWidget" android:exported="false" android:label="Today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_info" />
         </receiver>
 
         <receiver android:name=".SubjectsWidget" android:exported="false" android:label="Subjects">

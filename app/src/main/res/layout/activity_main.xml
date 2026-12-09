@@ -10,6 +10,7 @@
         android:layout_height="match_parent" />
 
     <ScrollView
+        android:scrollbars="none"
         android:id="@+id/drawer_list"
         android:layout_width="300dp"
         android:layout_height="match_parent"

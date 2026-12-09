@@ -32,6 +32,68 @@ object StudyTimer {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    private const val LIVE_ID = 880_001
+    const val STOP = "com.evu.engidion.STUDY_STOP"
+    const val DISCARD = "com.evu.engidion.STUDY_DISCARD"
+
+    fun liveEnabled(c: Context) =
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("timer_notify", true)
+
+    fun setLiveEnabled(c: Context, on: Boolean) {
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("timer_notify", on).apply()
+        if (on) showLive(c) else NotificationManagerCompat.from(c).cancel(LIVE_ID)
+    }
+
+    private fun action(c: Context, name: String, code: Int) = PendingIntent.getBroadcast(
+        c, code, Intent(c, StudyReceiver::class.java).setAction(name),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /**
+     * An ongoing notification that counts down (or up) on its own, with Stop and Discard buttons.
+     * It shows on the lock screen. On phones with live updates it is requested as one, which
+     * is what puts a running timer on the always-on display.
+     */
+    fun showLive(c: Context) {
+        if (!running(c) || !liveEnabled(c)) return
+        val manager = NotificationManagerCompat.from(c)
+        if (!manager.areNotificationsEnabled()) return
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel("study_live", "Running study timer", NotificationManager.IMPORTANCE_LOW)
+                    .apply { setShowBadge(false) }
+            )
+        }
+        val planned = planned(c)
+        val name = Db.get(c).subject(subject(c))?.name ?: "Studying"
+        val open = PendingIntent.getActivity(
+            c, 0, Intent(c, TimerActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(c, "study_live")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(name)
+            .setContentText(if (planned > 0) "Study session, time left" else "Stopwatch")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .addAction(0, "Stop and save", action(c, STOP, 880_002))
+            .addAction(0, "Discard", action(c, DISCARD, 880_003))
+            .addExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
+        if (planned > 0) {
+            builder.setWhen(start(c) + planned * 60_000L).setChronometerCountDown(true)
+        } else {
+            builder.setWhen(start(c))
+        }
+        @Suppress("MissingPermission")
+        manager.notify(LIVE_ID, builder.build())
+    }
+
     fun begin(c: Context, subject: Long, minutes: Int) {
         val now = System.currentTimeMillis()
         prefs(c).edit().putLong("subject", subject).putLong("start", now).putInt("planned", minutes).apply()
@@ -40,6 +102,7 @@ object StudyTimer {
             if (Reminders.canBeExact(c)) alarms(c).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c))
             else alarms(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c))
         }
+        showLive(c)
     }
 
     /** Ends the session. Saves the time studied unless [save] is false. Returns the minutes saved. */
@@ -63,6 +126,17 @@ object StudyTimer {
 
 class StudyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Buttons of the running notification
+        if (intent.action == StudyTimer.STOP || intent.action == StudyTimer.DISCARD) {
+            val saved = StudyTimer.finish(context, intent.action == StudyTimer.STOP)
+            android.widget.Toast.makeText(
+                context, if (saved > 0) "Saved $saved min" else "Session ended", android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        // The planned time is up: save the session and say so
+        val finishedName = Db.get(context).subject(StudyTimer.subject(context))?.name
+        StudyTimer.finish(context, true)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         if (android.os.Build.VERSION.SDK_INT >= 26) {
@@ -70,7 +144,7 @@ class StudyReceiver : BroadcastReceiver() {
                 NotificationChannel("study", "Study timer", NotificationManager.IMPORTANCE_HIGH)
             )
         }
-        val name = Db.get(context).subject(StudyTimer.subject(context))?.name ?: "your subject"
+        val name = finishedName ?: "your subject"
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, StudyActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -106,6 +180,13 @@ class StudyActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupList("Study timer", adapter)
+        // A session already running opens on its own full screen
+        if (StudyTimer.running(this) && !expired()) startActivity(Intent(this, TimerActivity::class.java))
+    }
+
+    private fun expired(): Boolean {
+        val planned = StudyTimer.planned(this)
+        return planned > 0 && System.currentTimeMillis() >= StudyTimer.start(this) + planned * 60_000L
     }
 
     override fun onResume() {
@@ -144,30 +225,15 @@ class StudyActivity : AppCompatActivity() {
             rows.add(
                 Row(
                     s?.name ?: "Studying", shown, "⏱", section = "Running",
-                    trailing = Trailing.CHEVRON, important = true
+                    trailing = Trailing.CHEVRON
                 )
             )
-            todo.add {
-                menuSheet(
-                    s?.name ?: "Session",
-                    listOf(
-                        "Stop and save" to {
-                            toast("Saved ${StudyTimer.finish(this, true)} min")
-                            refresh()
-                        },
-                        "Discard session" to {
-                            StudyTimer.finish(this, false)
-                            refresh()
-                        }
-                    ),
-                    icon = { if (it == 0) Icons.DONE else Icons.CLOSE }
-                )
-            }
+            todo.add { startActivity(Intent(this, TimerActivity::class.java)) }
         } else {
             subjects.forEachIndexed { i, s ->
                 rows.add(
                     Row(
-                        s.name, "Tap to start", s.name.take(2).uppercase(), grouped = true,
+                        s.name, "Tap to start", s.name.take(2).uppercase(),
                         section = if (i == 0) "Start a session" else null, trailing = Trailing.CHEVRON,
                         color = s.color.takeIf { it != 0 }, icon = Icons.SUBJECT[s.icon]
                     )
@@ -179,7 +245,7 @@ class StudyActivity : AppCompatActivity() {
                             .map { (label, minutes) ->
                                 label to {
                                     StudyTimer.begin(this, s.id, minutes)
-                                    handler.post(tick)
+                                    startActivity(Intent(this, TimerActivity::class.java))
                                 }
                             },
                         icon = { Icons.TIMER }
@@ -202,7 +268,7 @@ class StudyActivity : AppCompatActivity() {
                 rows.add(
                     Row(
                         s.name, "${minutes / 60} h ${minutes % 60} min", s.name.take(2).uppercase(),
-                        grouped = true, trailing = Trailing.NONE,
+                        trailing = Trailing.NONE,
                         section = if (i == 0) "This week  ·  ${total / 60} h ${total % 60} min" else null
                     )
                 )

@@ -17,6 +17,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.util.Calendar
 
+/** One step of a task's checklist. */
+data class Step(val id: Long, val taskId: Long, val text: String, val done: Boolean)
+
 data class Task(
     val id: Long, val title: String, val note: String, val subject: String,
     val due: Long, val lead: Int, val every: Int, val done: Boolean,
@@ -52,7 +55,7 @@ data class Task(
 fun formatWhen(time: Long) = DateFormat.format("EEE, d MMM · h:mm a", time).toString()
 
 class TaskDb private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, "tasks.db", null, 4) {
+    SQLiteOpenHelper(context, "tasks.db", null, 5) {
 
     companion object {
         @Volatile private var instance: TaskDb? = null
@@ -66,13 +69,51 @@ class TaskDb private constructor(private val context: Context) :
             "CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, note TEXT, " +
                     "subject TEXT, due INTEGER, lead INTEGER, every INTEGER, done INTEGER)"
         )
-        onUpgrade(db, 1, 4)
+        onUpgrade(db, 1, 5)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE tasks ADD COLUMN sem INTEGER NOT NULL DEFAULT 1")
         if (oldVersion < 3) db.execSQL("ALTER TABLE tasks ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 4) db.execSQL("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 5) {
+            db.execSQL(
+                "CREATE TABLE steps(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, " +
+                        "text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)"
+            )
+        }
+    }
+
+    // ---- Checklist steps ----------------------------------------------------------
+
+    fun steps(taskId: Long): List<Step> = readableDatabase.rawQuery(
+        "SELECT id, task_id, text, done FROM steps WHERE task_id=? ORDER BY id", arrayOf("$taskId")
+    ).use { c ->
+        buildList { while (c.moveToNext()) add(Step(c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3) == 1)) }
+    }
+
+    /** Done and total steps for every task that has some. */
+    fun stepCounts(): Map<Long, Pair<Int, Int>> = readableDatabase.rawQuery(
+        "SELECT task_id, SUM(done), COUNT(*) FROM steps GROUP BY task_id", null
+    ).use { c ->
+        buildMap { while (c.moveToNext()) put(c.getLong(0), c.getInt(1) to c.getInt(2)) }
+    }
+
+    fun addStep(taskId: Long, text: String) {
+        writableDatabase.insert("steps", null, ContentValues().apply {
+            put("task_id", taskId)
+            put("text", text)
+        })
+    }
+
+    fun setStep(id: Long, done: Boolean) {
+        writableDatabase.update(
+            "steps", ContentValues().apply { put("done", if (done) 1 else 0) }, "id=?", arrayOf("$id")
+        )
+    }
+
+    fun deleteStep(id: Long) {
+        writableDatabase.delete("steps", "id=?", arrayOf("$id"))
     }
 
     /** Tasks of every semester. */
@@ -120,6 +161,7 @@ class TaskDb private constructor(private val context: Context) :
     }
 
     fun delete(id: Long) {
+        writableDatabase.delete("steps", "task_id=?", arrayOf("$id"))
         writableDatabase.delete("tasks", "id=?", arrayOf("$id"))
     }
 

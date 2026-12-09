@@ -88,6 +88,31 @@ object Storage {
         return true
     }
 
+    /** Same fingerprint as [hashOf] gives for a text file holding [text]. */
+    fun hashText(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    /** Gives files saved before duplicate checks a fingerprint, in the background. */
+    fun backfill(context: Context) {
+        val app = context.applicationContext
+        kotlin.concurrent.thread {
+            val db = Db.get(app)
+            db.unhashed().forEach { item ->
+                val file = File(item.value)
+                if (file.exists()) db.setHash(item.id, hashOf(file))
+            }
+        }
+    }
+
+    /** Adds a link. Returns false, and adds nothing, when the subject already has it. */
+    fun addLink(context: Context, subjectId: Long, name: String, url: String, unit: String): Boolean {
+        val db = Db.get(context)
+        if (db.duplicateLink(subjectId, url) != null) return false
+        db.addItem(subjectId, name, "link", url, "link", unit)
+        return true
+    }
+
     /** Saves a PDF produced by the document scanner. */
     fun saveScan(context: Context, subjectId: Long, uri: Uri, title: String, unit: String): Boolean =
         try {
@@ -105,9 +130,14 @@ object Storage {
             false
         }
 
-    fun saveNote(context: Context, subjectId: Long, title: String, text: String, unit: String = "") {
+    /** Saves a note. Returns false, and saves nothing, when the subject already has the same text. */
+    fun saveNote(context: Context, subjectId: Long, title: String, text: String, unit: String = ""): Boolean {
+        val db = Db.get(context)
+        val hash = hashText(text)
+        if (db.duplicate(subjectId, hash) != null) return false
         val file = newFile(context, "$title.txt")
         file.writeText(text)
-        Db.get(context).addItem(subjectId, title, "file", file.absolutePath, "text/plain", unit)
+        db.addItem(subjectId, title, "file", file.absolutePath, "text/plain", unit, hash = hash)
+        return true
     }
 }

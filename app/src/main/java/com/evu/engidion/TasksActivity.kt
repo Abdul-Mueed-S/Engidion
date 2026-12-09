@@ -98,9 +98,11 @@ class TasksActivity : ListActivity() {
             }
         }
         val now = System.currentTimeMillis()
+        val counts = db.stepCounts()
         adapter.submit(shown.map { task ->
             val due = task.nextDue()
             val details = listOfNotNull(
+                counts[task.id]?.let { (done, total) -> "$done/$total steps" },
                 if (!task.done && due < now) "OVERDUE" else null,
                 formatWhen(due),
                 when (task.every) {
@@ -188,10 +190,107 @@ class TasksActivity : ListActivity() {
             task.title,
             listOf(
                 toggle to { setDone(setOf(task.id), !task.done) },
+                "Steps" to { steps(task) },
                 "Edit" to { edit(task) },
                 "Delete" to { delete(setOf(task.id)) }
             )
         )
+    }
+
+    /** The task's checklist: tick steps off, add new ones, remove old ones. */
+    private fun steps(task: Task) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
+        }
+        val input = EditText(this).apply {
+            hint = "New step, e.g. Write the report"
+            setSingleLine()
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        val add = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Add"
+            isAllCaps = false
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var draw: () -> Unit
+        fun finishedAll() {
+            if (!task.done) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("All steps done")
+                    .setMessage("Mark \"${task.title}\" as done?")
+                    .setPositiveButton("Mark done") { _, _ ->
+                        setDone(setOf(task.id), true)
+                    }
+                    .setNegativeButton("Not yet", null)
+                    .show()
+            }
+        }
+        draw = {
+            list.removeAllViews()
+            val steps = db.steps(task.id)
+            if (steps.isEmpty()) {
+                list.addView(android.widget.TextView(this).apply {
+                    text = "Break the task into steps, such as write, print, get it signed."
+                    textSize = 13f
+                    setPadding(0, dp(4), 0, dp(8))
+                })
+            }
+            steps.forEach { step ->
+                val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+                row.addView(android.widget.CheckBox(this).apply {
+                    text = step.text
+                    isChecked = step.done
+                    setOnCheckedChangeListener { _, on ->
+                        db.setStep(step.id, on)
+                        changed()
+                        if (on && db.steps(task.id).all { it.done }) finishedAll()
+                        draw()
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(android.widget.TextView(this).apply {
+                    text = "✕"
+                    textSize = 16f
+                    setPadding(dp(12), dp(8), dp(4), dp(8))
+                    setOnClickListener {
+                        db.deleteStep(step.id)
+                        changed()
+                        draw()
+                    }
+                })
+                list.addView(row)
+            }
+        }
+        fun addStep() {
+            val text = input.text.toString().trim()
+            if (text.isNotEmpty()) {
+                db.addStep(task.id, text.properCase())
+                input.setText("")
+                changed()
+                draw()
+            }
+        }
+        add.setOnClickListener { addStep() }
+        input.setOnEditorActionListener { _, _, _ ->
+            addStep()
+            true
+        }
+        val entry = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        entry.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        entry.addView(add)
+        column.addView(list)
+        column.addView(entry)
+        draw()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Steps: ${task.title}")
+            .setView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(column)
+            })
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun edit(task: Task?) {
@@ -212,7 +311,12 @@ class TasksActivity : ListActivity() {
         var lead = draft?.get(3)?.toIntOrNull() ?: task?.lead ?: 0
         var every = draft?.get(4)?.toIntOrNull() ?: task?.every ?: 0
         var subject = draft?.get(5) ?: task?.subject ?: ""
-        var kind = draft?.get(6) ?: task?.kind ?: ""
+        // A new task starts with the type of the chip that is selected
+        var kind = draft?.get(6) ?: task?.kind ?: when (filter) {
+            "Submissions" -> "Submission"
+            "Tests" -> "Test"
+            else -> ""
+        }
 
         val leads = linkedMapOf(
             "At the time" to 0, "10 minutes before" to 10,
@@ -302,7 +406,7 @@ class TasksActivity : ListActivity() {
         var finished = false
         val builder = MaterialAlertDialogBuilder(this)
             .setTitle(if (task == null) "New task" else "Edit task")
-            .setView(ScrollView(this).apply { addView(form) })
+            .setView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(form) })
             .setOnDismissListener {
                 if (!finished && task == null) {
                     val values = listOf(
@@ -314,7 +418,7 @@ class TasksActivity : ListActivity() {
                 }
             }
             .setPositiveButton("Save") { _, _ ->
-                val name = title.text.toString().trim()
+                val name = title.text.toString().trim().properCase()
                 if (name.isEmpty()) {
                     toast("A title is needed")
                     return@setPositiveButton

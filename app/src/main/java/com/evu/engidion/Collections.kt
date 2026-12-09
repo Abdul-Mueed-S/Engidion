@@ -160,7 +160,7 @@ class CollectionsActivity : ListActivity() {
     private fun edit(old: Collection?) {
         formDialog(
             if (old == null) "New collection" else "Edit collection",
-            listOf(Field("Name", old?.name ?: ""), Field("File name contains (optional)", old?.text ?: ""))
+            listOf(Field("Name", old?.name ?: "", proper = true), Field("File name contains (optional)", old?.text ?: ""))
         ) { values ->
             menuSheet("Which files", Collections.TYPES.map { t ->
                 t to {
