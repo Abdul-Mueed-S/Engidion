@@ -1,6 +1,7 @@
 package com.evu.engidion
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -592,4 +593,12 @@ fun View.padForSystemBars(maxDp: Int = 640) {
         view.setPadding(maxOf(bars.left, extra), bars.top, maxOf(bars.right, extra), bars.bottom)
         insets
     }
+}
+
+/** Opens the Claude app, or claude.ai in the browser when it is not installed. */
+fun Context.openClaude() {
+    val app = packageManager.getLaunchIntentForPackage("com.anthropic.claude")
+    val intent = app ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/new"))
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(intent) }.onFailure { toast("Could not open Claude") }
 }

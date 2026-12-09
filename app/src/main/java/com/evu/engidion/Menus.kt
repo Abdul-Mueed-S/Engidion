@@ -51,6 +51,7 @@ object Icons {
     const val ATTENDANCE = "M 4.500 5.500 L 19.500 5.500 L 19.500 20 L 4.500 20 Z M 4.500 10 L 19.500 10 M 8.500 3.500 L 8.500 7 M 15.500 3.500 L 15.500 7 M 8.500 15 L 11 17 L 15.500 13"
     const val MOVE_IN = "M 12 4 L 12 15 M 8 11 L 12 15 L 16 11 M 5 15 L 5 20 L 19 20 L 19 15"
     const val SETTINGS = "M 4 7 L 12 7 M 18 7 L 20 7 O 15 7 2.500 M 4 17 L 6 17 M 12 17 L 20 17 O 9 17 2.500"
+    const val SPARK = "M 12 3.500 L 13.800 10.200 L 20.500 12 L 13.800 13.800 L 12 20.500 L 10.200 13.800 L 3.500 12 L 10.200 10.200 Z"
     const val DOWN = "M 7 10 L 12 15 L 17 10"
     const val UP = "M 7 14 L 12 9 L 17 14"
     const val DOT = "F O 12 12 8"
@@ -223,11 +224,16 @@ fun Context.iconRow(
     return row
 }
 
-fun Context.sectionLabel(text: String): TextView = TextView(this).apply {
-    this.text = text
+fun Context.sectionLabel(text: String, open: Boolean? = null, onToggle: (() -> Unit)? = null): TextView = TextView(this).apply {
+    this.text = if (open == null) text else if (open) "$text   ▾" else "$text   ▸"
     textSize = 13f
     setTextColor(muted())
     setPadding(dp(14), dp(18), dp(14), dp(6))
+    if (onToggle != null) {
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onToggle() }
+    }
 }
 
 /**

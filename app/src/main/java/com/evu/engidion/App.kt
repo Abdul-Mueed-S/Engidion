@@ -134,7 +134,7 @@ class App : Application() {
 
         if (activity !is MainActivity) {
             toolbar.setNavigationIcon(R.drawable.ic_back)
-            toolbar.setNavigationOnClickListener { activity.finish() }
+            toolbar.setNavigationOnClickListener { activity.finishAfterTransition() }
         }
 
         // Search sits behind an icon

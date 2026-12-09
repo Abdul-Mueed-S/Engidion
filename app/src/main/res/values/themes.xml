@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Engidion" parent="App.Clay" />
+    <style name="Theme.Engidion" parent="App.Clay">
+        <item name="android:windowActivityTransitions">true</item>
+    </style>
 
     <style name="Theme.Engidion.Share">
         <item name="android:windowIsTranslucent">true</item>

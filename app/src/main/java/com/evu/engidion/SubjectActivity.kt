@@ -27,6 +27,7 @@ class SubjectActivity : ListActivity() {
 
     companion object {
         const val IMPORTANT = -1L
+        const val TRANSITION = "subject_transition"
     }
 
     private val db by lazy { Db.get(this) }
@@ -120,6 +121,7 @@ class SubjectActivity : ListActivity() {
         if (subject != null) db.touchSubject(subjectId)
 
         findViewById<View>(R.id.root).padForSystemBars()
+        morphFromCard()
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
             title = subject?.name ?: "Important"
             this.subtitle = if (subject == null) "All semesters"
@@ -556,6 +558,25 @@ class SubjectActivity : ListActivity() {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(intent, "Share"))
+    }
+
+    /** The screen grows out of the card that was tapped, and folds back into it on the way out. */
+    private fun morphFromCard() {
+        val root = findViewById<View>(R.id.root)
+        root.transitionName = TRANSITION
+        window.sharedElementsUseOverlay = false
+        setEnterSharedElementCallback(com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback())
+        val background = com.google.android.material.color.MaterialColors.getColor(root, android.R.attr.colorBackground)
+        fun transform() = com.google.android.material.transition.platform.MaterialContainerTransform().apply {
+            addTarget(root)
+            setAllContainerColors(background)
+            scrimColor = android.graphics.Color.TRANSPARENT
+            fadeMode = com.google.android.material.transition.platform.MaterialContainerTransform.FADE_MODE_CROSS
+            duration = 420
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+        }
+        window.sharedElementEnterTransition = transform()
+        window.sharedElementReturnTransition = transform()
     }
 
     /** A new text for a note, keeping the old one under Version history. */

@@ -49,6 +49,10 @@ class MainActivity : ListActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        window.sharedElementsUseOverlay = false
+        setExitSharedElementCallback(com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback())
+        window.exitTransition = com.google.android.material.transition.platform.Hold()
+        window.reenterTransition = com.google.android.material.transition.platform.Hold()
         findViewById<View>(R.id.root).padForSystemBars(Int.MAX_VALUE)
         drawer = findViewById(R.id.drawer)
         findViewById<View>(R.id.drawer_list).padForSystemBars(Int.MAX_VALUE)
@@ -134,6 +138,12 @@ class MainActivity : ListActivity() {
         super.onResume()
         applyLayout()
         drawer.closeDrawers()
+        // Names are cleared so that only the card being opened ever carries it
+        findViewById<RecyclerView>(R.id.list)?.let { list ->
+            for (i in 0 until list.childCount) {
+                (list.getChildViewHolder(list.getChildAt(i)) as? RowAdapter.Holder)?.card?.transitionName = null
+            }
+        }
         changed()
     }
 
@@ -183,42 +193,61 @@ class MainActivity : ListActivity() {
             }
         }
 
-        items.addView(sectionLabel("Plan"))
-        add(Icons.TODAY, "Today") { go(TodayActivity::class.java) }
-        add(Icons.CALENDAR, "Calendar") { go(CalendarActivity::class.java) }
-        add(Icons.CLOCK, "Timetable") { go(TimetableActivity::class.java) }
-        add(Icons.TASKS, "Tasks") { go(TasksActivity::class.java) }
-        add(Icons.NOTE, "Assignments") { go(AssignmentsActivity::class.java) }
-
-        items.addView(sectionLabel("Track"))
-        add(Icons.ATTENDANCE, "Attendance") { go(AttendanceActivity::class.java) }
-        add(Icons.SIGMA, "Marks and grades") { go(MarksActivity::class.java) }
-        add(Icons.TASKS, "Term work and survey") { go(TermWorkActivity::class.java) }
-        add(Icons.TIMER, "Study timer") { go(StudyActivity::class.java) }
-        add(Icons.WAVE, "Weekly review") { go(WeeklyActivity::class.java) }
-
-        items.addView(sectionLabel("Library"))
-        add(Icons.SEARCH, "Search everything") { go(SearchActivity::class.java) }
-        add(Icons.IMP, "Important") {
-            startActivity(
-                Intent(this, SubjectActivity::class.java).putExtra("id", SubjectActivity.IMPORTANT)
-            )
+        // Sections fold shut with a tap, and stay that way
+        val folded = getSharedPreferences("drawer", MODE_PRIVATE)
+        fun section(name: String, content: () -> Unit) {
+            val open = !folded.getBoolean(name, false)
+            items.addView(sectionLabel(name, open) {
+                folded.edit().putBoolean(name, open).apply()
+                buildDrawer()
+            })
+            if (open) content()
         }
-        add(Icons.GRID, "Collections") { go(CollectionsActivity::class.java) }
-        Collections.all(this).forEach { collection ->
-            add(Icons.FOLDER, collection.name, indent = 20) {
+        add(Icons.SEARCH, "Search everything") { go(SearchActivity::class.java) }
+        add(Icons.TODAY, "Today") { go(TodayActivity::class.java) }
+
+        section("Plan") {
+            add(Icons.CALENDAR, "Calendar") { go(CalendarActivity::class.java) }
+            add(Icons.CLOCK, "Timetable") { go(TimetableActivity::class.java) }
+            add(Icons.TASKS, "Tasks") { go(TasksActivity::class.java) }
+            add(Icons.NOTE, "Assignments") { go(AssignmentsActivity::class.java) }
+        }
+
+        section("Track") {
+            add(Icons.ATTENDANCE, "Attendance") { go(AttendanceActivity::class.java) }
+            add(Icons.SIGMA, "Marks and grades") { go(MarksActivity::class.java) }
+            add(Icons.TASKS, "Term work and survey") { go(TermWorkActivity::class.java) }
+            add(Icons.WAVE, "Weekly review") { go(WeeklyActivity::class.java) }
+        }
+
+        section("Tools") {
+            add(Icons.TIMER, "Study timer") { go(StudyActivity::class.java) }
+            add(Icons.SPARK, "Open Claude") { drawer.closeDrawers(); openClaude() }
+        }
+
+        section("Library") {
+            add(Icons.IMP, "Important") {
                 startActivity(
-                    Intent(this, CollectionActivity::class.java).putExtra("id", collection.id)
+                    Intent(this, SubjectActivity::class.java).putExtra("id", SubjectActivity.IMPORTANT)
                 )
+            }
+            add(Icons.GRID, "Collections") { go(CollectionsActivity::class.java) }
+            Collections.all(this).forEach { collection ->
+                add(Icons.FOLDER, collection.name, indent = 20) {
+                    startActivity(
+                        Intent(this, CollectionActivity::class.java).putExtra("id", collection.id)
+                    )
+                }
             }
         }
 
-        items.addView(sectionLabel("App"))
-        add(Icons.MOVE_IN, "Import subject pack") {
-            drawer.closeDrawers()
-            pickPack.launch(arrayOf("*/*"))
+        section("App") {
+            add(Icons.MOVE_IN, "Import subject pack") {
+                drawer.closeDrawers()
+                pickPack.launch(arrayOf("*/*"))
+            }
+            add(Icons.SETTINGS, "Settings") { go(SettingsActivity::class.java) }
         }
-        add(Icons.SETTINGS, "Settings") { go(SettingsActivity::class.java) }
     }
 
     private fun sorted(list: List<Subject>) = HomeSort.apply(this, list)
@@ -312,8 +341,18 @@ class MainActivity : ListActivity() {
             cards.toggle(subject.id)
             return
         }
-        startActivity(Intent(this, SubjectActivity::class.java).putExtra("id", subject.id))
+        val intent = Intent(this, SubjectActivity::class.java).putExtra("id", subject.id)
+        // The card grows into the subject screen, and shrinks back into place on the way out
+        val card = (findViewById<RecyclerView>(R.id.list).findViewHolderForAdapterPosition(position)
+                as? RowAdapter.Holder)?.card
+        if (card == null) {
+            startActivity(intent)
+            return
+        }
+        card.transitionName = SubjectActivity.TRANSITION
+        startActivity(intent, android.app.ActivityOptions.makeSceneTransitionAnimation(this, card, SubjectActivity.TRANSITION).toBundle())
     }
+
 
     private fun options(position: Int) {
         val subject = shown.getOrNull(position) ?: return

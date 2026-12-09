@@ -37,9 +37,13 @@ object Widgets {
         if (subjects.isNotEmpty()) manager.updateAppWidget(subjects, subjectViews(context))
     }
 
+    // The screen grows in from the widget when it is tapped (launchers may use their own animation instead)
     private fun open(context: Context, code: Int, intent: Intent) = PendingIntent.getActivity(
         context, code, intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        android.app.ActivityOptions.makeCustomAnimation(
+            context, R.anim.screen_open_enter, R.anim.screen_open_exit
+        ).toBundle()
     )
 
     private fun views(
