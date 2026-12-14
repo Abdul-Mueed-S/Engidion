@@ -148,6 +148,11 @@ class DashBoard(private val activity: AppCompatActivity) {
         cards.add(card to wide)
     }
 
+    /** Adds a card the caller built itself. */
+    fun custom(view: View, wide: Boolean = false) {
+        cards.add(view to wide)
+    }
+
     /** Puts the cards on the screen; call after the last [card]. */
     fun show() {
         val columns = if (activity.resources.configuration.screenWidthDp >= 600) 2 else 1

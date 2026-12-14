@@ -59,13 +59,11 @@ class TodayActivity : AppCompatActivity() {
         val classes = db.slots().filter {
             it.day == nowCal.get(Calendar.DAY_OF_WEEK) && it.subjectId in subjects
         }.sortedBy { it.start }
-        board.card(
-            "CLASSES", "${classes.size}",
-            classes.map {
-                DashLine(subjects.getValue(it.subjectId).name, "${minutesLabel(it.start)} – ${minutesLabel(it.end)}")
-            },
-            "No classes today", onClick = go(TimetableActivity::class.java)
-        )
+        if (classes.isEmpty()) {
+            board.card("CLASSES", "0", emptyList(), "No classes today", onClick = go(TimetableActivity::class.java))
+        } else {
+            board.custom(classesCard(classes, subjects, minutes), wide = true)
+        }
         // Mark classes that are over but not registered
         val open = db.pending().count { it.subjectId in subjects }
         val low = subjects.values.filter { it.held > 0 && it.attended * 100 < Attendance.target(this) * it.held }
@@ -124,5 +122,48 @@ class TodayActivity : AppCompatActivity() {
             onClick = go(TermWorkActivity::class.java)
         )
         board.show()
+    }
+
+    /** Today's classes as a picture: blocks along the hours with the time now marked. */
+    private fun classesCard(classes: List<Slot>, subjects: Map<Long, Subject>, minutes: Int): android.view.View {
+        val dp = resources.displayMetrics.density
+        val ink = com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.WHITE)
+        val muted = com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY)
+        val strip = DayStripView(this).apply {
+            showNow = true
+            blocks = classes.map { WeekGridView.Block(it, subjects.getValue(it.subjectId)) }
+            post { animateIn() }
+        }
+        val next = classes.firstOrNull { it.end > minutes }
+        val footer = when {
+            next == null -> "All classes are over for today"
+            next.start <= minutes -> "Now: ${subjects.getValue(next.subjectId).name} until ${minutesLabel(next.end)}"
+            else -> "Next: ${subjects.getValue(next.subjectId).name} at ${minutesLabel(next.start)}"
+        }
+        return android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_rounded)
+            setPadding((16 * dp).toInt(), (14 * dp).toInt(), (16 * dp).toInt(), (14 * dp).toInt())
+            setOnClickListener { go(TimetableActivity::class.java)() }
+            addView(android.widget.LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(android.widget.TextView(context).apply {
+                    text = "CLASSES"; textSize = 13f; setTextColor(muted); typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                addView(android.widget.TextView(context).apply {
+                    text = "${classes.size}"; textSize = 26f; setTextColor(ink); typeface = android.graphics.Typeface.SERIF
+                })
+            })
+            addView(android.widget.HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                isFillViewport = true
+                overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                addView(strip)
+            }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * dp).toInt() })
+            addView(android.widget.TextView(context).apply {
+                text = footer; textSize = 13f; setTextColor(muted)
+                setPadding(0, (6 * dp).toInt(), 0, 0)
+            })
+        }
     }
 }

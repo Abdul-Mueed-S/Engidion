@@ -128,14 +128,46 @@ class CardController(
         override fun handleOnBackPressed() = done()
     }
 
-    init {
-        activity.onBackPressedDispatcher.addCallback(activity, back)
-        fab.setOnClickListener { if (selecting) showActions() else onButton() }
+    private val actionsFab = ExtendedFloatingActionButton(activity).apply {
+        isAllCaps = false
+        visibility = View.GONE
+        text = "Actions"
+        backgroundTintList = fab.backgroundTintList
+        setTextColor(fab.textColors)
+        shapeAppearanceModel = fab.shapeAppearanceModel
     }
 
-    fun toggle(id: Long) {
+    init {
+        activity.onBackPressedDispatcher.addCallback(activity, back)
+        fab.setOnClickListener { onButton() }
+        // Next to the add button: appears once something is selected
+        (fab.parent as? android.view.ViewGroup)?.addView(actionsFab, android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM or android.view.Gravity.START
+        ).apply {
+            val margin = (20 * activity.resources.displayMetrics.density).toInt()
+            // Same height as the add button, so it clears a bottom bar
+            val lift = (fab.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.bottomMargin ?: margin
+            setMargins(margin, margin, margin, lift)
+        })
+        actionsFab.setOnClickListener { showActions() }
+    }
+
+    private var dialogOpen = false
+
+    /**
+     * Selects or unselects a card. The first card opens the actions dialog; after that the
+     * Actions button opens it again, and so does holding a card.
+     */
+    fun toggle(id: Long, hold: Boolean = false) {
+        if (selecting && hold) {
+            showActions()
+            return
+        }
+        val first = !selecting
         if (!selected.remove(id)) selected.add(id)
         redraw()
+        if (first && selecting) list.post { showActions() }
     }
 
     /** Ends the selection and redraws the list. */
@@ -148,19 +180,27 @@ class CardController(
     fun sync() {
         selected.retainAll(adapter.ids().toSet())
         back.isEnabled = selecting
-        fab.visibility = if (selecting || button != null) View.VISIBLE else View.GONE
-        fab.text = if (selecting) "${selected.size} selected  ·  Actions" else button.orEmpty()
+        // The add button stays an add button; what you can do with a selection opens in a dialog
+        fab.visibility = if (button != null) View.VISIBLE else View.GONE
+        if (button != null) fab.text = button
+        actionsFab.visibility = if (selecting) View.VISIBLE else View.GONE
+        actionsFab.text = "${selected.size} selected  ·  Actions"
+        actionsFab.extend()
     }
 
     private fun showActions() {
+        if (dialogOpen || !selecting) return
+        dialogOpen = true
         val choices = actions(selected.toSet()) + listOf<Pair<String, () -> Unit>>(
+            "§Selection" to {},
             "Select all" to {
                 selected.addAll(adapter.ids())
                 redraw()
             },
             "Cancel selection" to { done() }
         )
-        activity.menuSheet("${selected.size} selected", choices)
+        // Closing the dialog keeps the selection; the Actions button brings it back
+        activity.menuSheet("${selected.size} selected", choices, onClosed = { dialogOpen = false })
     }
 
     /**
@@ -284,7 +324,7 @@ class CardController(
                             Sorting.choose(activity, sortKey, Sorting.MANUAL)
                             redraw()
                         }
-                        still -> toggle(id)
+                        still -> toggle(id, hold = true)
                         else -> redraw()
                     }
                 }

@@ -51,6 +51,7 @@ object Icons {
     const val ATTENDANCE = "M 4.500 5.500 L 19.500 5.500 L 19.500 20 L 4.500 20 Z M 4.500 10 L 19.500 10 M 8.500 3.500 L 8.500 7 M 15.500 3.500 L 15.500 7 M 8.500 15 L 11 17 L 15.500 13"
     const val MOVE_IN = "M 12 4 L 12 15 M 8 11 L 12 15 L 16 11 M 5 15 L 5 20 L 19 20 L 19 15"
     const val SETTINGS = "M 4 7 L 12 7 M 18 7 L 20 7 O 15 7 2.500 M 4 17 L 6 17 M 12 17 L 20 17 O 9 17 2.500"
+    const val CALC = "M 6 3.500 L 18 3.500 L 18 20.500 L 6 20.500 Z M 8.500 6 L 15.500 6 L 15.500 9 L 8.500 9 Z M 9 12.500 L 9.300 12.500 M 12 12.500 L 12.300 12.500 M 15 12.500 L 15.300 12.500 M 9 15.500 L 9.300 15.500 M 12 15.500 L 12.300 15.500 M 15 15.500 L 15.300 15.500 M 9 18 L 9.300 18 M 12 18 L 12.300 18 M 15 18 L 15.300 18"
     const val SPARK = "M 12 3.500 L 13.800 10.200 L 20.500 12 L 13.800 13.800 L 12 20.500 L 10.200 13.800 L 3.500 12 L 10.200 10.200 Z"
     const val DOWN = "M 7 10 L 12 15 L 17 10"
     const val UP = "M 7 14 L 12 9 L 17 14"
@@ -248,7 +249,8 @@ fun Context.menuSheet(
     current: String? = null,
     icon: ((index: Int) -> String)? = null,
     iconTint: ((index: Int) -> Int?)? = null,
-    onCancel: () -> Unit = {}
+    onCancel: () -> Unit = {},
+    onClosed: () -> Unit = {}
 ) {
     val dialog = BottomSheetDialog(this)
     val error = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError, Color.RED)
@@ -281,6 +283,11 @@ fun Context.menuSheet(
         })
     }
     items.forEachIndexed { index, (label, action) ->
+        // A label starting with § is a small heading, not a choice
+        if (label.startsWith("§")) {
+            column.addView(sectionLabel(label.drop(1)))
+            return@forEachIndexed
+        }
         val data = icon?.invoke(index) ?: Icons.of(label)
         val danger = icon == null && (label.startsWith("Delete") || label == "Remove category")
         column.addView(
@@ -298,6 +305,7 @@ fun Context.menuSheet(
 
     dialog.setContentView(NestedScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(column) })
     dialog.setOnCancelListener { onCancel() }
+    dialog.setOnDismissListener { onClosed() }
     dialog.setOnShowListener {
         val sheet = column.parent.parent as View
         sheet.background = GradientDrawable().apply {

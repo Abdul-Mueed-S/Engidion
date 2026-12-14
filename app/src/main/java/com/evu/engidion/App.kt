@@ -48,6 +48,7 @@ class App : Application() {
                     activity.recreate()
                     return
                 }
+                if (activity is LauncherActivity) return
                 if (decorated.add(activity)) decorate(activity)
                 Reveal.play(activity)
             }
@@ -173,12 +174,17 @@ class App : Application() {
             role.choices.find { it.name == chosen }?.let { theme.applyStyle(it.style, true) }
         }
 
-        // The window's own background was fixed before this theme was chosen, so it is set again here
-        val background = android.util.TypedValue()
-        if (theme.resolveAttribute(android.R.attr.colorBackground, background, true)) {
-            activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.data))
+        if (activity is LauncherActivity) {
+            // The home screen keeps the wallpaper showing through instead of a solid background
+            theme.applyStyle(R.style.Ovr_Home, true)
+        } else {
+            // The window's own background was fixed before this theme was chosen, so it is set again here
+            val background = android.util.TypedValue()
+            if (theme.resolveAttribute(android.R.attr.colorBackground, background, true)) {
+                activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.data))
+            }
+            activity.window.setWindowAnimations(R.style.Anim_Engidion_Screen)
         }
-        activity.window.setWindowAnimations(R.style.Anim_Engidion_Screen)
 
         val scale = AppPrefs.TEXT_SIZES[AppPrefs.get(activity, "text_size", "Normal")] ?: 1f
         val resources = activity.resources

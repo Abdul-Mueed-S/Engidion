@@ -2,18 +2,16 @@ package com.evu.engidion
 
 import android.content.ContentValues
 import android.content.Context
-import android.content.DialogInterface
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.text.SpannableString
 import android.text.TextUtils
 import android.text.format.Formatter
-import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -122,8 +120,9 @@ object Transfer {
 }
 
 /**
- * Tick boxes for everything that can be exported or imported.
- * Semesters fold away, rows are one line, and the options sit in one strip at the bottom.
+ * What can be exported or imported, laid out like the rest of the app: a title with a running
+ * summary, what each subject carries, one card per semester, and the buttons at the bottom.
+ * Nothing here is a stock check box.
  */
 fun Context.selectDialog(
     title: String,
@@ -133,170 +132,304 @@ fun Context.selectDialog(
     onCancel: () -> Unit = {},
     onOk: (Selection, Boolean) -> Unit
 ) {
-    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    val muted = MaterialColors.getColor(
-        this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY
-    )
+    val density = resources.displayMetrics.density
+    fun dp(v: Int) = (v * density).toInt()
+    fun color(attr: Int, fallback: Int) = MaterialColors.getColor(this, attr, fallback)
+    val ink = color(com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
+    val muted = color(com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
+    val accent = color(androidx.appcompat.R.attr.colorPrimary, Color.GREEN)
+    val onAccent = color(com.google.android.material.R.attr.colorOnPrimary, Color.BLACK)
+    val error = color(androidx.appcompat.R.attr.colorError, Color.RED)
+    val panel = color(com.google.android.material.R.attr.colorSurfaceContainerHigh, Color.DKGRAY)
+    val line = (muted and 0x00FFFFFF) or 0x33000000
 
-    val column = LinearLayout(this).apply {
+    fun text(value: String, size: Float, tint: Int, bold: Boolean = false, serif: Boolean = false) =
+        TextView(this).apply {
+            this.text = value
+            textSize = size
+            setTextColor(tint)
+            if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+            if (serif) typeface = android.graphics.Typeface.SERIF
+        }
+
+    fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), 0, dp(16), dp(4))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(panel)
+        }
     }
-    val summary = TextView(this).apply {
-        setTextColor(muted)
+
+    fun heading(value: String) = text(value, 12f, muted, bold = true).apply {
+        letterSpacing = 0.04f
+        setPadding(dp(4), dp(18), 0, dp(8))
+    }
+
+    /** A round tick: filled when on, a dash when only some are on, an outline when off. */
+    fun tick(on: Boolean, some: Boolean = false) = TextView(this).apply {
+        gravity = Gravity.CENTER
         textSize = 13f
-        setPadding(dp(4), 0, 0, dp(6))
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            if (on || some) setColor(accent) else setStroke(dp(2), muted)
+        }
+        setTextColor(onAccent)
+        text = if (on) "✓" else if (some) "–" else ""
     }
-    val files = CheckBox(this).apply {
-        text = "Files and links"
-        isChecked = true
-    }
-    val attendance = CheckBox(this).apply {
-        text = "Attendance"
-        isChecked = true
-    }
-    val marks = CheckBox(this).apply {
-        text = "Marks and study"
-        isChecked = true
-    }
-    column.addView(summary)
 
-    val boxes = LinkedHashMap<CheckBox, Choice>()
-    var positive: Button? = null
+    fun slot(view: View, size: Int = 22) = LinearLayout.LayoutParams(dp(size), dp(size)).apply { marginEnd = dp(14) }.also {
+        view.layoutParams = it
+    }
 
+    /** A small on/off switch of our own: a track with a round knob. */
+    fun switch(on: Boolean, tint: Int = accent): View = FrameLayout(this).apply {
+        background = GradientDrawable().apply {
+            cornerRadius = dp(13).toFloat()
+            if (on) setColor(tint) else setStroke(dp(2), muted)
+        }
+        addView(View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (on) onAccent else muted)
+            }
+        }, FrameLayout.LayoutParams(dp(if (on) 18 else 14), dp(if (on) 18 else 14)).apply {
+            gravity = (if (on) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
+            marginStart = dp(5)
+            marginEnd = dp(5)
+        })
+        layoutParams = LinearLayout.LayoutParams(dp(46), dp(26))
+    }
+
+    // What is ticked
+    val ticked = LinkedHashMap<Choice, Boolean>()
+    groups.forEach { g -> g.choices.forEach { ticked[it] = true } }
+    var withFiles = true
+    var withAttendance = true
+    var withMarks = true
+    var replace = false
+    val redraw = mutableListOf<() -> Unit>()
+
+    val summary = text("", 13f, muted).apply { setPadding(0, dp(4), 0, 0) }
+    val ok = TextView(this)
     fun update() {
-        val chosen = boxes.filter { it.key.isChecked }.values
-        val withFiles = files.isChecked
+        val chosen = ticked.filter { it.value }.keys
         summary.text = listOfNotNull(
             "${chosen.count { it.kind == 's' }} subject(s)",
             if (withFiles) "${chosen.sumOf { it.items }} item(s)" else null,
             "${chosen.sumOf { it.tasks }} task(s)",
             if (withFiles) Formatter.formatShortFileSize(this, chosen.sumOf { it.bytes }) else null
         ).joinToString("  ·  ")
-        positive?.isEnabled = chosen.isNotEmpty()
+        ok.alpha = if (chosen.isEmpty()) 0.4f else 1f
+        ok.isEnabled = chosen.isNotEmpty()
+        redraw.forEach { it() }
     }
-    files.setOnCheckedChangeListener { _, _ -> update() }
-    attendance.setOnCheckedChangeListener { _, _ -> update() }
-    marks.setOnCheckedChangeListener { _, _ -> update() }
 
+    val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    // ---- what each subject carries
+    content.addView(heading("INCLUDE"))
+    val include = card()
+    fun includeRow(name: String, note: String, get: () -> Boolean, set: (Boolean) -> Unit, last: Boolean) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val label = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(name, 15f, ink))
+            addView(text(note, 12f, muted))
+        }
+        row.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
+        fun draw() {
+            while (row.childCount > 1) row.removeViewAt(1)
+            row.addView(switch(get()))
+        }
+        row.setOnClickListener {
+            set(!get())
+            update()
+        }
+        redraw.add(::draw)
+        include.addView(row)
+        if (!last) include.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1).apply {
+            marginStart = dp(16)
+        })
+    }
+    includeRow("Files and links", "Photos, PDFs, notes and web links", { withFiles }, { withFiles = it }, false)
+    includeRow("Attendance", "Counts and the dated history", { withAttendance }, { withAttendance = it }, false)
+    includeRow("Marks and study", "Marks, grades, term work, exit survey, study time", { withMarks }, { withMarks = it }, true)
+    content.addView(include)
+
+    // ---- one card per semester
+    content.addView(heading("SUBJECTS"))
     val openAtStart = groups.size == 1
     groups.forEach { group ->
-        val mine = mutableListOf<CheckBox>()
-        var bulk = false
+        val box = card()
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (openAtStart) View.VISIBLE else View.GONE
         }
-        val master = CheckBox(this).apply { isChecked = true }
-        val arrow = TextView(this).apply {
-            text = if (openAtStart) "⌃" else "⌄"
-            textSize = 18f
-            setTextColor(muted)
-        }
-        val count = group.choices.count { it.kind == 's' }
+        var open = openAtStart
+        val subjects = group.choices.count { it.kind == 's' }
         val tasks = group.choices.sumOf { it.tasks }
-        val label = TextView(this).apply {
-            text = group.title + "   " + listOfNotNull(
-                if (count > 0) "$count subject(s)" else null,
-                if (tasks > 0) "$tasks task(s)" else null
-            ).joinToString(" · ")
-            textSize = 15f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
+        val chevron = ImageView(this)
+        val master = FrameLayout(this)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(master)
-            addView(label)
-            addView(arrow)
-            setPadding(0, 0, dp(6), 0)
-            setOnClickListener {
-                val open = body.visibility != View.VISIBLE
-                body.visibility = if (open) View.VISIBLE else View.GONE
-                arrow.text = if (open) "⌃" else "⌄"
-            }
+            setPadding(dp(16), dp(14), dp(14), dp(14))
+            addView(master, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(14) })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(group.title, 16f, ink, bold = true))
+                addView(text(listOfNotNull(
+                    if (subjects > 0) "$subjects subject(s)" else null,
+                    if (tasks > 0) "$tasks task(s)" else null
+                ).joinToString("  ·  "), 12f, muted))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(chevron, LinearLayout.LayoutParams(dp(22), dp(22)))
         }
-        master.setOnCheckedChangeListener { _, on ->
-            if (!bulk) {
-                bulk = true
-                mine.forEach { it.isChecked = on }
-                bulk = false
-                update()
-            }
+        fun drawChevron() = chevron.setImageDrawable(LineIcon(if (open) Icons.UP else Icons.DOWN, muted))
+        drawChevron()
+        fun drawMaster() {
+            master.removeAllViews()
+            val on = group.choices.count { ticked[it] == true }
+            master.addView(tick(on == group.choices.size, on in 1 until group.choices.size),
+                FrameLayout.LayoutParams(dp(22), dp(22)))
         }
+        redraw.add(::drawMaster)
+        master.setOnClickListener {
+            val all = group.choices.all { ticked[it] == true }
+            group.choices.forEach { ticked[it] = !all }
+            update()
+        }
+        // The whole header opens and closes the semester; only the tick selects
+        header.setOnClickListener {
+            open = !open
+            body.visibility = if (open) View.VISIBLE else View.GONE
+            drawChevron()
+        }
+        box.addView(header)
+        body.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1))
         group.choices.forEach { choice ->
-            val short = if (choice.kind == 's') "${choice.items}" else "${choice.tasks}"
-            val text = SpannableString("${choice.title}   $short")
-            text.setSpan(
-                ForegroundColorSpan(muted), choice.title.length, text.length, 0
-            )
-            val box = CheckBox(this).apply {
-                this.text = text
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(11), dp(16), dp(11))
+            }
+            val tickHolder = FrameLayout(this)
+            row.addView(tickHolder, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(14) })
+            row.addView(text(choice.title, 15f, ink).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                textSize = 14f
-                isChecked = true
-                setPadding(dp(4), 0, 0, 0)
-                setOnCheckedChangeListener { _, _ ->
-                    if (!bulk) {
-                        bulk = true
-                        master.isChecked = mine.all { it.isChecked }
-                        bulk = false
-                    }
-                    update()
-                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(text(if (choice.kind == 's') "${choice.items}" else "${choice.tasks}", 13f, muted))
+            fun draw() {
+                tickHolder.removeAllViews()
+                tickHolder.addView(tick(ticked[choice] == true), FrameLayout.LayoutParams(dp(22), dp(22)))
+                row.alpha = if (ticked[choice] == true) 1f else 0.55f
             }
-            boxes[box] = choice
-            mine.add(box)
-            body.addView(box, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(28) })
+            redraw.add(::draw)
+            row.setOnClickListener {
+                ticked[choice] = ticked[choice] != true
+                update()
+            }
+            body.addView(row)
         }
-        column.addView(header)
-        column.addView(body)
+        box.addView(body)
+        content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
-    // One strip for what each subject carries
-    column.addView(View(this).apply {
-        setBackgroundColor(muted)
-        alpha = 0.25f
-    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-        topMargin = dp(8)
-        bottomMargin = dp(2)
-    })
-    column.addView(LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(files, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(attendance, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    })
-    column.addView(marks)
-
-    val replace = replaceLabel?.let { text ->
-        CheckBox(this).apply { this.text = text }.also { column.addView(it) }
+    // ---- replacing everything, apart from the rest because it cannot be undone
+    if (replaceLabel != null) {
+        content.addView(heading("BEFORE IMPORTING"))
+        val warn = card()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val name = text(replaceLabel, 15f, ink)
+        val note = text("", 12f, muted)
+        row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(name)
+            addView(note)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        fun draw() {
+            while (row.childCount > 1) row.removeViewAt(1)
+            row.addView(switch(replace, error))
+            note.text = if (replace) "Everything in Engidion is deleted first. This cannot be undone." else "Off: what you tick is added to what you have."
+            note.setTextColor(if (replace) error else muted)
+        }
+        redraw.add(::draw)
+        row.setOnClickListener {
+            replace = !replace
+            update()
+        }
+        warn.addView(row)
+        content.addView(warn)
     }
 
-    val dialog = MaterialAlertDialogBuilder(this)
-        .setTitle(title)
-        .setView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(column) })
-        .setPositiveButton(okLabel) { _, _ ->
-            val chosen = boxes.filter { it.key.isChecked }.values
+    // ---- title above, buttons below
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(22), dp(20), dp(16))
+    }
+    root.addView(text(title, 22f, ink, serif = true))
+    root.addView(summary)
+    root.addView(ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(content)
+    }, LinearLayout.LayoutParams(-1, 0, 1f))
+
+    var dialog: android.app.Dialog? = null
+    var finished = false
+    val cancel = text("Cancel", 15f, muted, bold = true).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(20), dp(12), dp(20), dp(12))
+        setOnClickListener { dialog?.cancel() }
+    }
+    ok.apply {
+        text = okLabel
+        textSize = 15f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(onAccent)
+        gravity = Gravity.CENTER
+        setPadding(dp(28), dp(12), dp(28), dp(12))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(24).toFloat()
+            setColor(accent)
+        }
+        setOnClickListener {
+            if (!isEnabled) return@setOnClickListener
+            finished = true
+            dialog?.dismiss()
+            val chosen = ticked.filter { it.value }.keys
             onOk(
                 Selection(
                     chosen.filter { it.kind == 's' }.flatMap { it.ids }.toSet(),
                     chosen.filter { it.kind == 't' }.flatMap { it.ids }.toSet(),
-                    files.isChecked,
-                    attendance.isChecked,
-                    marks.isChecked
+                    withFiles, withAttendance, withMarks
                 ),
-                replace?.isChecked == true
+                replace
             )
         }
-        .setNegativeButton("Cancel") { _, _ -> onCancel() }
-        .setOnCancelListener { onCancel() }
+    }
+    root.addView(LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        setPadding(0, dp(14), 0, 0)
+        addView(cancel)
+        addView(ok)
+    })
+
+    dialog = MaterialAlertDialogBuilder(this)
+        .setView(root)
+        .setOnCancelListener { if (!finished) onCancel() }
         .show()
-    positive = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
     update()
 }
 

@@ -49,10 +49,6 @@ class MainActivity : ListActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        window.sharedElementsUseOverlay = false
-        setExitSharedElementCallback(com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback())
-        window.exitTransition = com.google.android.material.transition.platform.Hold()
-        window.reenterTransition = com.google.android.material.transition.platform.Hold()
         findViewById<View>(R.id.root).padForSystemBars(Int.MAX_VALUE)
         drawer = findViewById(R.id.drawer)
         findViewById<View>(R.id.drawer_list).padForSystemBars(Int.MAX_VALUE)
@@ -65,6 +61,7 @@ class MainActivity : ListActivity() {
         search.hint = "Search subjects"
         search.onTextChanged { refresh() }
 
+        addBottomBar()
         cards = CardController(this, adapter, ::refresh, "New subject", ::newSubject, ::actions)
         cards.enableDrag(
             "subjects", "order_subjects",
@@ -75,6 +72,60 @@ class MainActivity : ListActivity() {
             }
         )
         addSortButton("subjects", sorts, ::refresh)
+    }
+
+    /** Four shortcuts along the bottom of the home screen. */
+    private fun addBottomBar() {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val root = findViewById<android.widget.FrameLayout>(R.id.root)
+        val ink = com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.WHITE)
+        val muted = com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY)
+        val accent = com.google.android.material.color.MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, android.graphics.Color.GREEN)
+        val panel = com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHigh, android.graphics.Color.DKGRAY)
+        val height = dp(62)
+        val bar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
+                setColor(panel)
+            }
+            elevation = dp(6).toFloat()
+        }
+        listOf(
+            Triple(Icons.TODAY, "Today", TodayActivity::class.java),
+            Triple(Icons.CLOCK, "Timetable", TimetableActivity::class.java),
+            Triple(Icons.TASKS, "Tasks", TasksActivity::class.java),
+            Triple(Icons.GRID, "Apps", MyAppsActivity::class.java)
+        ).forEach { (icon, name, target) ->
+            bar.addView(android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER
+                isClickable = true
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf((accent and 0x00FFFFFF) or 0x33000000), null,
+                    android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)
+                )
+                addView(android.widget.ImageView(context).apply { setImageDrawable(LineIcon(icon, ink)) },
+                    android.widget.LinearLayout.LayoutParams(dp(24), dp(24)))
+                addView(android.widget.TextView(context).apply {
+                    text = name; textSize = 11f; setTextColor(muted); gravity = android.view.Gravity.CENTER
+                    setPadding(0, dp(3), 0, 0)
+                })
+                setOnClickListener { v ->
+                    v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).withEndAction {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+                        startActivity(Intent(this@MainActivity, target))
+                    }.start()
+                }
+            }, android.widget.LinearLayout.LayoutParams(0, -1, 1f))
+        }
+        root.addView(bar, android.widget.FrameLayout.LayoutParams(-1, height, android.view.Gravity.BOTTOM))
+        // Everything else sits above the bar
+        (root.getChildAt(0).layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin = height
+        val fab = findViewById<View>(R.id.fab)
+        (fab.layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin += height
+        root.getChildAt(0).requestLayout()
     }
 
     /** One row: menu button, category chips, then the sort and search icons. */
@@ -138,12 +189,6 @@ class MainActivity : ListActivity() {
         super.onResume()
         applyLayout()
         drawer.closeDrawers()
-        // Names are cleared so that only the card being opened ever carries it
-        findViewById<RecyclerView>(R.id.list)?.let { list ->
-            for (i in 0 until list.childCount) {
-                (list.getChildViewHolder(list.getChildAt(i)) as? RowAdapter.Holder)?.card?.transitionName = null
-            }
-        }
         changed()
     }
 
@@ -170,6 +215,23 @@ class MainActivity : ListActivity() {
             )
         }
         fun go(target: Class<*>) = startActivity(Intent(this, target))
+        /** An entry the user can hold to hide; it comes back from Settings > Hidden items. */
+        fun item(icon: String, label: String, onClick: () -> Unit) {
+            val id = "menu:$label"
+            if (Hidden.isHidden(this, id)) return
+            val row = iconRow(icon, label, false, null, indent = 0, onClick = onClick)
+            row.setOnLongClickListener {
+                menuSheet(label, listOf<Pair<String, () -> Unit>>(
+                    "Hide from menu" to {
+                        Hidden.hide(this, id)
+                        toast("Hidden. Bring it back in Settings, Hidden items")
+                        buildDrawer()
+                    }
+                ), icon = { Icons.UNMARK })
+                true
+            }
+            items.addView(row)
+        }
 
         val current = Semester.current(this)
         add(Icons.CAP, "Semester $current", end = if (semestersOpen) Icons.UP else Icons.DOWN) {
@@ -203,35 +265,35 @@ class MainActivity : ListActivity() {
             })
             if (open) content()
         }
-        add(Icons.SEARCH, "Search everything") { go(SearchActivity::class.java) }
-        add(Icons.TODAY, "Today") { go(TodayActivity::class.java) }
+        item(Icons.SEARCH, "Search everything") { go(SearchActivity::class.java) }
+        item(Icons.TODAY, "Today") { go(TodayActivity::class.java) }
 
         section("Plan") {
-            add(Icons.CALENDAR, "Calendar") { go(CalendarActivity::class.java) }
-            add(Icons.CLOCK, "Timetable") { go(TimetableActivity::class.java) }
-            add(Icons.TASKS, "Tasks") { go(TasksActivity::class.java) }
-            add(Icons.NOTE, "Assignments") { go(AssignmentsActivity::class.java) }
+            item(Icons.CALENDAR, "Calendar") { go(CalendarActivity::class.java) }
+            item(Icons.CLOCK, "Timetable") { go(TimetableActivity::class.java) }
+            item(Icons.TASKS, "Tasks") { go(TasksActivity::class.java) }
+            item(Icons.NOTE, "Assignments") { go(AssignmentsActivity::class.java) }
         }
 
         section("Track") {
-            add(Icons.ATTENDANCE, "Attendance") { go(AttendanceActivity::class.java) }
-            add(Icons.SIGMA, "Marks and grades") { go(MarksActivity::class.java) }
-            add(Icons.TASKS, "Term work and survey") { go(TermWorkActivity::class.java) }
-            add(Icons.WAVE, "Weekly review") { go(WeeklyActivity::class.java) }
+            item(Icons.ATTENDANCE, "Attendance") { go(AttendanceActivity::class.java) }
+            item(Icons.SIGMA, "Marks and grades") { go(MarksActivity::class.java) }
+            item(Icons.TASKS, "Term work and survey") { go(TermWorkActivity::class.java) }
+            item(Icons.WAVE, "Weekly review") { go(WeeklyActivity::class.java) }
         }
 
         section("Tools") {
-            add(Icons.TIMER, "Study timer") { go(StudyActivity::class.java) }
-            add(Icons.SPARK, "Open Claude") { drawer.closeDrawers(); openClaude() }
+            item(Icons.TIMER, "Study timer") { go(StudyActivity::class.java) }
+            item(Icons.CALC, "Calculators") { go(CalculatorHubActivity::class.java) }
         }
 
         section("Library") {
-            add(Icons.IMP, "Important") {
+            item(Icons.IMP, "Important") {
                 startActivity(
                     Intent(this, SubjectActivity::class.java).putExtra("id", SubjectActivity.IMPORTANT)
                 )
             }
-            add(Icons.GRID, "Collections") { go(CollectionsActivity::class.java) }
+            item(Icons.GRID, "Collections") { go(CollectionsActivity::class.java) }
             Collections.all(this).forEach { collection ->
                 add(Icons.FOLDER, collection.name, indent = 20) {
                     startActivity(
@@ -242,7 +304,7 @@ class MainActivity : ListActivity() {
         }
 
         section("App") {
-            add(Icons.MOVE_IN, "Import subject pack") {
+            item(Icons.MOVE_IN, "Import subject pack") {
                 drawer.closeDrawers()
                 pickPack.launch(arrayOf("*/*"))
             }
@@ -342,15 +404,14 @@ class MainActivity : ListActivity() {
             return
         }
         val intent = Intent(this, SubjectActivity::class.java).putExtra("id", subject.id)
-        // The card grows into the subject screen, and shrinks back into place on the way out
         val card = (findViewById<RecyclerView>(R.id.list).findViewHolderForAdapterPosition(position)
                 as? RowAdapter.Holder)?.card
         if (card == null) {
             startActivity(intent)
             return
         }
-        card.transitionName = SubjectActivity.TRANSITION
-        startActivity(intent, android.app.ActivityOptions.makeSceneTransitionAnimation(this, card, SubjectActivity.TRANSITION).toBundle())
+        // The subject opens out of the card, as a clean expanding window
+        startActivity(intent, android.app.ActivityOptions.makeClipRevealAnimation(card, 0, 0, card.width, card.height).toBundle())
     }
 
 

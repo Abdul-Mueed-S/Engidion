@@ -6,6 +6,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 object Attendance {
@@ -14,6 +15,11 @@ object Attendance {
             .getInt("attendance_target", 75)
 
     fun percent(s: Subject) = if (s.held == 0) "–" else "${s.attended * 100 / s.held}%"
+
+    fun afterPercent(s: Subject, attend: Int, skip: Int): Int {
+        val held = s.held + attend + skip
+        return (s.attended + attend) * 100 / held
+    }
 
     private fun after(s: Subject, attend: Int, skip: Int): String {
         val held = s.held + attend + skip
@@ -222,46 +228,140 @@ class AttendanceActivity : ListActivity() {
             cards.toggle(s.id)
             return
         }
-        val history = db.log(s.id).joinToString("\n") {
-            val result = if (it.present) "✓ Present" else "✗ Absent"
-            "$result   ${formatWhen(it.time)}"
-        }.ifEmpty { "No dated entries yet" }
-
-        val text = TextView(this).apply {
-            val pad = (24 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, 0)
-            setLineSpacing(0f, 1.4f)
-            this.text = "${Attendance.percent(s)}  ·  " +
-                    "${Attendance.status(s, Attendance.target(context))}\n\nWhat if\n" +
-                    Attendance.prediction(s, db.slots().count { it.subjectId == s.id }) +
-                    "\n\nHistory\n$history"
-        }
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        fun color(attr: Int, fallback: Int) = MaterialColors.getColor(this, attr, fallback)
+        val ink = color(com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.WHITE)
+        val muted = color(com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY)
+        val accent = color(androidx.appcompat.R.attr.colorPrimary, android.graphics.Color.GREEN)
+        val error = color(androidx.appcompat.R.attr.colorError, android.graphics.Color.RED)
+        val target = Attendance.target(this)
         var dialog: android.app.Dialog? = null
-        fun textButton(label: String, action: () -> Unit) =
-            android.widget.Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-                this.text = label
-                isAllCaps = false
+
+        fun label(text: String, size: Float = 13f, tint: Int = muted, bold: Boolean = false) = TextView(this).apply {
+            this.text = text
+            textSize = size
+            setTextColor(tint)
+            if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+
+        fun heading(text: String, trailing: Pair<String, () -> Unit>? = null) = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(22), 0, dp(6))
+            addView(label(text, 12f, muted, true).apply { letterSpacing = 0.04f }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            if (trailing != null) addView(label(trailing.first, 13f, accent, true).apply {
+                setPadding(dp(8), dp(4), 0, dp(4))
+                setOnClickListener { dialog?.dismiss(); trailing.second() }
+            })
+        }
+
+        val body = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(4))
+        }
+
+        // The number first, then where it stands against the target
+        val now = if (s.held == 0) null else s.attended * 100 / s.held
+        body.addView(label(Attendance.percent(s), 44f, if (now != null && now < target) error else ink).apply {
+            typeface = android.graphics.Typeface.SERIF
+        })
+        body.addView(label(Attendance.status(s, target), 14f, ink))
+        body.addView(label("Target $target%", 12f))
+        val track = android.widget.LinearLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
+                setColor((muted and 0x00FFFFFF) or 0x40000000)
+            }
+            val fill = (now ?: 0).coerceIn(0, 100)
+            addView(View(context).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(4).toFloat()
+                    setColor(if (now != null && now < target) error else accent)
+                }
+            }, android.widget.LinearLayout.LayoutParams(0, -1, fill.toFloat()))
+            addView(View(context), android.widget.LinearLayout.LayoutParams(0, -1, (100 - fill).toFloat()))
+        }
+        body.addView(track, android.widget.LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(10) })
+
+        // What happens next, as a small table
+        body.addView(heading("WHAT IF"))
+        if (s.held == 0) {
+            body.addView(label("Mark a few classes to see predictions."))
+        } else {
+            val steps = listOf(1, 3, 5)
+            fun row(first: String, cells: List<String>, tints: List<Int>, head: Boolean = false) =
+                android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    setPadding(0, dp(5), 0, dp(5))
+                    addView(label(first, 14f, if (head) muted else ink), android.widget.LinearLayout.LayoutParams(0, -2, 1.5f))
+                    cells.forEachIndexed { i, text ->
+                        addView(label(text, if (head) 12f else 15f, tints[i], !head).apply {
+                            gravity = android.view.Gravity.CENTER
+                        }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                    }
+                }
+            body.addView(row("Next classes", steps.map { "$it" }, steps.map { muted }, head = true))
+            fun forecast(name: String, attend: Boolean) {
+                val values = steps.map { Attendance.afterPercent(s, if (attend) it else 0, if (attend) 0 else it) }
+                body.addView(row(name, values.map { "$it%" }, values.map { if (it < target) error else ink }))
+            }
+            forecast("If you attend", true)
+            forecast("If you skip", false)
+            val perWeek = db.slots().count { it.subjectId == s.id }
+            if (perWeek > 0) {
+                val skip = Attendance.afterPercent(s, 0, perWeek)
+                val attend = Attendance.afterPercent(s, perWeek, 0)
+                body.addView(row("A whole week ($perWeek)", listOf("skip $skip%", "attend $attend%", ""), listOf(
+                    if (skip < target) error else ink, if (attend < target) error else ink, ink
+                )))
+            }
+        }
+
+        // The latest entries, newest first
+        val entries = db.log(s.id)
+        body.addView(heading("HISTORY", if (entries.isNotEmpty()) "Calendar" to { attendanceCalendar(s) } else null))
+        if (entries.isEmpty()) {
+            body.addView(label("No dated entries yet"))
+        } else {
+            entries.take(6).forEach { entry ->
+                body.addView(android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(5), 0, dp(5))
+                    addView(View(context).apply {
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            setColor(if (entry.present) accent else error)
+                        }
+                    }, android.widget.LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(12) })
+                    addView(label(if (entry.present) "Present" else "Absent", 14f, ink), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label(formatWhen(entry.time), 13f))
+                })
+            }
+            if (entries.size > 6) body.addView(label("+ ${entries.size - 6} earlier, in the calendar").apply { setPadding(0, dp(6), 0, 0) })
+        }
+
+        // Clean-up tools, apart from the rest
+        body.addView(heading("CLEAN UP"))
+        body.addView(android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            fun tool(text: String, action: () -> Unit) = label(text, 14f, error, true).apply {
+                setPadding(0, dp(6), dp(24), dp(6))
                 setOnClickListener {
                     dialog?.dismiss()
                     action()
                 }
             }
-        val tools = android.widget.LinearLayout(this).apply {
-            val pad = (16 * resources.displayMetrics.density).toInt()
-            setPadding(pad, 0, pad, 0)
-            addView(textButton("Delete history") { deleteHistory(s) })
-            addView(textButton("Reset") { resetAttendance(s) })
-        }
-        val body = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            addView(text)
-            addView(tools)
-        }
+            addView(tool("Delete history") { deleteHistory(s) })
+            addView(tool("Reset") { resetAttendance(s) })
+        })
+        val tools = body
         dialog = MaterialAlertDialogBuilder(this)
             .setTitle(s.name)
             .setView(ScrollView(this).apply {
                 isVerticalScrollBarEnabled = false
-                addView(body)
+                addView(tools)
             })
             .setPositiveButton("Present") { _, _ ->
                 db.mark(s.id, true)
@@ -351,6 +451,9 @@ class AttendanceActivity : ListActivity() {
         menuSheet(
             s.name,
             listOf(
+                "§Look back" to {},
+                "History calendar" to { attendanceCalendar(s) },
+                "§Fix a mistake" to {},
                 "Undo last entry" to {
                     val last = db.log(s.id).firstOrNull()
                     if (last == null) {
@@ -360,11 +463,12 @@ class AttendanceActivity : ListActivity() {
                         changed()
                     }
                 },
-                "Edit counts" to { editCounts(s) },
-                "History calendar" to { attendanceCalendar(s) },
                 "Delete an entry" to { deleteEntries(s) },
+                "Edit counts" to { editCounts(s) },
+                "§Clear" to {},
                 "Delete history" to { deleteHistory(s) },
                 "Reset attendance" to { resetAttendance(s) },
+                "§Remove" to {},
                 "Delete subject" to { delete(setOf(s.id)) }
             )
         )

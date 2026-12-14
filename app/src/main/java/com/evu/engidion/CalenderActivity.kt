@@ -29,6 +29,8 @@ class CalendarActivity : AppCompatActivity() {
     private var selected = dayStart(System.currentTimeMillis())
     private lateinit var grid: GridLayout
     private lateinit var title: TextView
+    private lateinit var strip: DayStripView
+    private lateinit var stripBox: android.widget.HorizontalScrollView
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -91,12 +93,21 @@ class CalendarActivity : AppCompatActivity() {
             }
         }
         grid = GridLayout(this).apply { columnCount = 7 }
+        strip = DayStripView(this)
+        stripBox = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip)
+            visibility = View.GONE
+        }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(12), dp(6))
             addView(head)
             addView(weekdays)
             addView(grid)
+            if (!landscape) addView(stripBox, LinearLayout.LayoutParams(ViewGroup_MATCH, ViewGroup_WRAP).apply { topMargin = dp(6) })
         }
         val list = findViewById<RecyclerView>(R.id.list)
         val parent = list.parent as LinearLayout
@@ -106,7 +117,12 @@ class CalendarActivity : AppCompatActivity() {
             parent.removeView(list)
             val side = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             side.addView(top, LinearLayout.LayoutParams(0, ViewGroup_MATCH, 1f))
-            side.addView(list, LinearLayout.LayoutParams(0, ViewGroup_MATCH, 1f))
+            val right = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(stripBox, LinearLayout.LayoutParams(ViewGroup_MATCH, ViewGroup_WRAP))
+                addView(list, LinearLayout.LayoutParams(ViewGroup_MATCH, 0, 1f))
+            }
+            side.addView(right, LinearLayout.LayoutParams(0, ViewGroup_MATCH, 1f))
             parent.addView(side, index, LinearLayout.LayoutParams(ViewGroup_MATCH, 0, 1f))
         } else {
             parent.addView(top, parent.indexOfChild(list))
@@ -201,6 +217,17 @@ class CalendarActivity : AppCompatActivity() {
                 )
             )
         }
+        // The chosen day as a picture above the list
+        val dayTasks = taskDb.all().filter { it.fallsOn(selected) && !it.done }
+        strip.showNow = selected == today
+        strip.marks = dayTasks.map {
+            val c = Calendar.getInstance().apply { timeInMillis = it.due }
+            DayStripView.Mark(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE), if (it.kind == "Test") error else accent, it.title)
+        }
+        strip.blocks = slots.filter { it.day == weekday }.map { WeekGridView.Block(it, subjects.getValue(it.subjectId)) }
+        val hasStrip = strip.blocks.isNotEmpty() || strip.marks.isNotEmpty()
+        stripBox.visibility = if (hasStrip) View.VISIBLE else View.GONE
+        if (hasStrip) strip.animateIn()
         if (rows.isEmpty()) rows.add(Row("Nothing on this day", "", "", trailing = Trailing.NONE))
         adapter.submit(rows)
     }

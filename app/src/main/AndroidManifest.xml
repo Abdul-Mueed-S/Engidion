@@ -8,6 +8,15 @@
 
     <queries>
         <package android:name="com.anthropic.claude" />
+        <package android:name="advanced.scientific.calculator.calc991.plus" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application
@@ -35,6 +44,32 @@
         <activity android:name=".SubjectActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".AttendanceActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".SettingsActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".CalculatorHubActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity android:name=".CalculatorActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" android:windowSoftInputMode="stateAlwaysHidden" />
+        <!-- Off until the user turns on "Engidion home screen" in Settings, so it never shows up as a surprise -->
+        <activity
+            android:name=".LauncherActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="false"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
+            android:theme="@style/Theme.Engidion.Home">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".CasioActivity" android:exported="false" android:screenOrientation="portrait" android:configChanges="keyboard|keyboardHidden|navigation" android:windowSoftInputMode="stateAlwaysHidden" />
+        <activity android:name=".ToolsActivity" android:exported="false" />
+        <activity android:name=".ToolActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ScopeActivity" android:exported="false" android:screenOrientation="unspecified" />
+        <activity android:name=".MyAppsActivity" android:exported="false" />
+        <activity android:name=".AppearanceActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".ThemesActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".BackupActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".TransferActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />

@@ -20,7 +20,7 @@ class AttendanceWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         val editor = prefs(context).edit()
-        ids.forEach { editor.remove("subject_$it") }
+        ids.forEach { editor.remove("subject_$it").remove("last_$it").remove("flip_$it") }
         editor.apply()
     }
 
@@ -91,18 +91,26 @@ class AttendanceWidget : AppWidgetProvider() {
                     )
                 )
                 views.setViewVisibility(R.id.att_buttons, View.GONE)
-                views.setViewVisibility(R.id.att_undo, View.GONE)
+                views.setViewVisibility(R.id.att_undo_flip, View.GONE)
                 manager.updateAppWidget(widget, views)
                 return
             }
             prefs(context).edit().putLong("subject_$widget", subject.id).apply()
 
-            views.setTextViewText(R.id.att_name, subject.name)
+            // The name fades into the next subject, using the two names inside the flipper
+            val changed = prefs(context).getLong("last_$widget", 0L) != subject.id
+            val shownChild = prefs(context).getInt("flip_$widget", 0)
+            val target = if (changed) 1 - shownChild else shownChild
+            val nameId = if (target == 0) R.id.att_name else R.id.att_name_b
+            views.setTextViewText(nameId, subject.name)
+            views.setDisplayedChild(R.id.att_flip, target)
+            prefs(context).edit().putLong("last_$widget", subject.id).putInt("flip_$widget", target).apply()
             val openAttendance = PendingIntent.getActivity(
                 context, 0, Intent(context, AttendanceActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.att_name, openAttendance)
+            views.setOnClickPendingIntent(R.id.att_name_b, openAttendance)
             views.setOnClickPendingIntent(R.id.att_status, openAttendance)
             val status = Attendance.status(subject, Attendance.target(context))
             views.setTextViewText(R.id.att_status, "${Attendance.percent(subject)}  ·  $status")
@@ -118,7 +126,8 @@ class AttendanceWidget : AppWidgetProvider() {
             // Offer undo for a short while after a mark
             val last = db.log(subject.id).firstOrNull()
             val recent = last != null && System.currentTimeMillis() - last.time < UNDO_WINDOW
-            views.setViewVisibility(R.id.att_undo, if (recent) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.att_undo_flip, View.VISIBLE)
+            views.setDisplayedChild(R.id.att_undo_flip, if (recent) 1 else 0)
             if (last != null && recent) {
                 val result = if (last.present) "Present" else "Absent"
                 val time = DateFormat.getTimeFormat(context).format(last.time)
