@@ -151,7 +151,7 @@ class CasioActivity : AppCompatActivity() {
                 setOnClickListener { finish() }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(TextView(context).apply {
-                text = "Scientific  ·  fx-991ES PLUS"
+                text = "Scientific"
                 textSize = 18f
                 typeface = Typeface.SERIF
                 setTextColor(ink)
@@ -728,7 +728,7 @@ class CasioActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ menus
 
     private fun overflow() {
-        menuSheet("fx-991ES PLUS", listOf<Pair<String, () -> Unit>>(
+        menuSheet("Scientific", listOf<Pair<String, () -> Unit>>(
             "Copy answer" to {
                 val v = value
                 if (v == null) toast("No answer yet") else {
@@ -1411,7 +1411,7 @@ class CasioActivity : AppCompatActivity() {
             lcd.moreUp = listAt > 0
             lcd.moreDown = listAt < lines.size - 1
         } else if (g != null) {
-            lcd.grid = GridDraw(g.title, g.headers, g.cells, gtop, gr, gc, buf)
+            lcd.grid = GridDraw(g.title, g.headers, g.cells, gtop, gr, gc, buf, g.kind == "EQN")
             lcd.moreUp = gtop > 0
             lcd.moreDown = gtop + 3 < g.cells.size
         }

@@ -33,7 +33,7 @@ object Calculators {
     const val CALCES = "advanced.scientific.calculator.calc991.plus"
 
     val ALL = listOf(
-        Kind("scientific", "Scientific", "Like a Casio fx-991ES PLUS: fractions, trig, logs, powers, memory", Icons.SIGMA),
+        Kind("scientific", "Scientific", "Natural display: fractions, trig, logs, powers, memory", Icons.SIGMA),
         Kind("basic", "Basic", "Everyday sums with a live answer as you type", Icons.PLUS),
         Kind("advanced", "Advanced", "Equations, matrices, statistics, bases, complex numbers, calculus, graphs, units", Icons.CHIP),
         Kind("meter", "Multimeter and circuits", "Ohm's law, resistor colours, dividers, RC, LED resistors", Icons.BOLT),

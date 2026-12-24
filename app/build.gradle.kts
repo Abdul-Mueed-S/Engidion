@@ -12,8 +12,8 @@ android {
         applicationId = "com.evu.engidion"
         minSdk = 24
         targetSdk = 37
-        versionCode = 33
-        versionName = "10.72.104"
+        versionCode = 42
+        versionName = "10.83.123"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

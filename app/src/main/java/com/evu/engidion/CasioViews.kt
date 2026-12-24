@@ -229,7 +229,8 @@ class GridDraw(
     val top: Int,
     val row: Int,
     val col: Int,
-    val editing: String?
+    val editing: String?,
+    val equation: Boolean = false
 )
 
 /** The liquid-crystal screen: indicators, the expression with its cursor, and the answer. */
@@ -368,7 +369,58 @@ class CasioLcd(context: Context) : View(context) {
         drawAnswer(canvas, s, w - pad, h - 12 * density, ink)
     }
 
+    /** The EQN editor as on the real calculator: letters across the top, row numbers down the side, a block on the chosen cell. */
+    private fun drawEquationGrid(canvas: Canvas, g: GridDraw, w: Float, h: Float, pad: Float, ink: Int) {
+        val cols = g.headers.size
+        val side = 20 * density
+        val colW = (w - pad * 2 - side) / cols
+        val top = 26 * density
+        val lineH = (h - top - 6 * density) / 4f
+        // which equation, small, at the right of the indicator row
+        paint.textAlign = Paint.Align.RIGHT
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textSize = 9f * density
+        paint.color = ink
+        canvas.drawText(g.title.removePrefix("EQN").trim(), w - pad - (if (moreUp || moreDown) 28 * density else 0f), 17 * density, paint)
+        // column letters
+        paint.typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+        paint.textSize = 15f * density
+        paint.textAlign = Paint.Align.CENTER
+        g.headers.forEachIndexed { c, t -> canvas.drawText(t, pad + side + colW * c + colW / 2, top + lineH * 0.78f, paint) }
+        paint.typeface = Typeface.MONOSPACE
+        for (i in 0 until 3) {
+            val r = g.top + i
+            if (r >= g.cells.size) break
+            val y = top + lineH * (i + 1) + lineH * 0.78f
+            // row number
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = 11f * density
+            paint.color = ink
+            if (g.cells.size > 1) canvas.drawText("${r + 1}", pad + side / 2, y, paint)
+            paint.textSize = 15f * density
+            for (c in 0 until cols) {
+                val selected = r == g.row && c == g.col
+                val left = pad + side + colW * c
+                var text = g.cells[r].getOrElse(c) { "" }
+                val empty = text.isEmpty()
+                if (empty) text = "0"
+                if (selected) {
+                    paint.style = Paint.Style.FILL
+                    paint.color = ink
+                    canvas.drawRect(RectF(left + 3 * density, y - lineH * 0.78f, left + colW - 3 * density, y + lineH * 0.2f), paint)
+                    paint.color = 0xFFCBD3B8.toInt()
+                    if (g.editing != null) text = g.editing + (if (blink) "_" else " ")
+                } else paint.color = if (empty) (ink and 0x00FFFFFF) or 0x88000000.toInt() else ink
+                while (paint.measureText(text) > colW - 10 * density && text.length > 1) text = text.substring(1)
+                paint.textAlign = Paint.Align.RIGHT
+                canvas.drawText(text, left + colW - 7 * density, y, paint)
+            }
+        }
+        paint.color = ink
+    }
+
     private fun drawGrid(canvas: Canvas, g: GridDraw, w: Float, h: Float, pad: Float, ink: Int) {
+        if (g.equation) { drawEquationGrid(canvas, g, w, h, pad, ink); return }
         paint.textAlign = Paint.Align.RIGHT
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.textSize = 9.5f * density

@@ -34,6 +34,20 @@ object MyApps {
         prefs(c).edit().putString("list", packages.joinToString("\n")).apply()
 
     fun add(c: Context, pkg: String) { if (pkg !in list(c)) save(c, list(c) + pkg) }
+    /** Apps in the home row: the first [DOCK] of the list that are still installed. */
+    const val DOCK = 3
+    fun docked(c: Context): List<String> =
+        list(c).filter { c.packageManager.getLaunchIntentForPackage(it) != null }.take(DOCK)
+
+    /** Puts [pkg] where [old] is in the row. [old] stays in the Apps screen. */
+    fun replaceInDock(c: Context, pkg: String, old: String) {
+        val rest = (list(c) - pkg).toMutableList()
+        val at = rest.indexOf(old).coerceAtLeast(0)
+        rest.add(at, pkg)
+        if (rest.remove(old)) rest.add(old)
+        save(c, rest)
+    }
+
     fun remove(c: Context, pkg: String) = save(c, list(c) - pkg)
 
     class Entry(val pkg: String, val label: String, val icon: Drawable?)

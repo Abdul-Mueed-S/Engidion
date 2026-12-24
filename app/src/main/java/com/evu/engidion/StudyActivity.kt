@@ -94,15 +94,32 @@ object StudyTimer {
         manager.notify(LIVE_ID, builder.build())
     }
 
+    private fun setAlarm(c: Context, at: Long) {
+        if (Reminders.canBeExact(c)) alarms(c).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c))
+        else alarms(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c))
+    }
+
+    /** Alarms and notifications are lost on restart: put them back, or save a session that has ended. */
+    fun reschedule(c: Context) {
+        if (!running(c)) return
+        val planned = planned(c)
+        if (planned > 0) {
+            val at = start(c) + planned * 60_000L
+            if (at <= System.currentTimeMillis()) {
+                finish(c, true)
+                return
+            }
+            setAlarm(c, at)
+        }
+        showLive(c)
+    }
+
     fun begin(c: Context, subject: Long, minutes: Int) {
         val now = System.currentTimeMillis()
         prefs(c).edit().putLong("subject", subject).putLong("start", now).putInt("planned", minutes).apply()
-        if (minutes > 0) {
-            val at = now + minutes * 60_000L
-            if (Reminders.canBeExact(c)) alarms(c).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c))
-            else alarms(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(c))
-        }
+        if (minutes > 0) setAlarm(c, now + minutes * 60_000L)
         showLive(c)
+        FocusHome.begin(c, "study", 0L)
     }
 
     /** Ends the session. Saves the time studied unless [save] is false. Returns the minutes saved. */
@@ -115,6 +132,7 @@ object StudyTimer {
         if (planned > 0) minutes = minOf(minutes, planned)
         alarms(c).cancel(pending(c))
         prefs(c).edit().clear().apply()
+        FocusHome.finish(c, "study")
         NotificationManagerCompat.from(c).cancel(880_001)
         if (save && minutes >= 1) {
             Db.get(c).addStudy(id, start, minutes)
@@ -180,8 +198,69 @@ class StudyActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupList("Study timer", adapter)
+        chart = BarChartView(this).apply {
+            format = { minutes(it.toInt()) }
+            emptyText = "Study sessions will show here"
+            setOnClickListener { range = (range + 1) % 3; updateChart() }
+        }
+        addInsight(chart)
         // A session already running opens on its own full screen
         if (StudyTimer.running(this) && !expired()) startActivity(Intent(this, TimerActivity::class.java))
+    }
+
+    private lateinit var chart: BarChartView
+    private var range = 0   // 0: 7 days, 1: 14 days, 2: 8 weeks
+
+    private fun minutes(m: Int) = if (m >= 60) "${m / 60}h" + (if (m % 60 > 0) " ${m % 60}m" else "") else "${m}m"
+
+    /** Study time as bars: the last 7 days, the last 14 days or the last 8 weeks. Tap the card to change. */
+    private fun updateChart() {
+        val db = Db.get(this)
+        val day = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val today = day.timeInMillis
+        val bars = mutableListOf<BarChartView.Bar>()
+        val total: Int
+        val unit: String
+        if (range < 2) {
+            val n = if (range == 0) 7 else 14
+            val first = (day.clone() as Calendar).apply { add(Calendar.DATE, -(n - 1)) }
+            val sessions = db.studySince(first.timeInMillis)
+            fun key(t: Long) = Calendar.getInstance().apply { timeInMillis = t }.let { it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR) }
+            val byDay = sessions.groupBy { key(it.start) }.mapValues { e -> e.value.sumOf { it.minutes } }
+            val c = first.clone() as Calendar
+            repeat(n) {
+                val minutes = byDay[c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR)] ?: 0
+                val label = if (n == 7) java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(c.time)
+                else c.get(Calendar.DAY_OF_MONTH).toString()
+                bars.add(BarChartView.Bar(label, minutes.toFloat(), hot = c.timeInMillis == today))
+                c.add(Calendar.DATE, 1)
+            }
+            total = bars.sumOf { it.value.toInt() }
+            unit = "day"
+            chart.title = "Study time · last $n days"
+            chart.subtitle = "avg ${minutes(total / n)} a day"
+        } else {
+            val monday = (day.clone() as Calendar).apply {
+                add(Calendar.DATE, -((get(Calendar.DAY_OF_WEEK) - Calendar.MONDAY + 7) % 7))
+            }
+            val first = (monday.clone() as Calendar).apply { add(Calendar.DATE, -7 * 7) }
+            val sessions = db.studySince(first.timeInMillis)
+            val c = first.clone() as Calendar
+            repeat(8) { i ->
+                val from = c.timeInMillis
+                val to = from + 7 * 86_400_000L
+                val minutes = sessions.filter { it.start in from until to }.sumOf { it.minutes }
+                bars.add(BarChartView.Bar(java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(c.time), minutes.toFloat(), hot = i == 7))
+                c.add(Calendar.DATE, 7)
+            }
+            total = bars.sumOf { it.value.toInt() }
+            unit = "week"
+            chart.title = "Study time · last 8 weeks"
+            chart.subtitle = "avg ${minutes(total / 8)} a week"
+        }
+        chart.bars = bars
     }
 
     private fun expired(): Boolean {
@@ -274,12 +353,43 @@ class StudyActivity : AppCompatActivity() {
                 )
                 todo.add {}
             }
+        // The whole semester, per subject
+        val semester = subjects.associateWith { db.studyFor(it.id) }.filter { it.value.isNotEmpty() }
+        val semesterTotal = semester.values.sumOf { list -> list.sumOf { it.minutes } }
+        semester.entries.sortedByDescending { e -> e.value.sumOf { it.minutes } }.forEachIndexed { i, (s, list) ->
+            val minutes = list.sumOf { it.minutes }
+            val days = list.map { it.start / 86_400_000L }.distinct().size
+            rows.add(
+                Row(
+                    s.name, "${minutes / 60} h ${minutes % 60} min  ·  ${list.size} sessions on $days days",
+                    s.name.take(2).uppercase(), trailing = Trailing.NONE,
+                    section = if (i == 0) "This semester  ·  ${semesterTotal / 60} h ${semesterTotal % 60} min" else null
+                )
+            )
+            todo.add { history(s, list) }
+        }
         if (subjects.isEmpty()) {
             rows.add(Row("No subjects", "Add a subject first", "", trailing = Trailing.NONE))
             todo.add {}
         }
         actions = todo
         adapter.submit(rows)
+        updateChart()
+    }
+
+    /** Every study session of a subject with the day and time it was studied, newest first. */
+    private fun history(s: Subject, list: List<Study>) {
+        val day = java.text.SimpleDateFormat("EEE d MMM yyyy", java.util.Locale.getDefault())
+        val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+        val total = list.sumOf { it.minutes }
+        menuSheet(
+            "${s.name}  ·  ${total / 60} h ${total % 60} min",
+            list.sortedByDescending { it.start }.map { e ->
+                val end = e.start + e.minutes * 60_000L
+                val length = if (e.minutes >= 60) "${e.minutes / 60} h ${e.minutes % 60} min" else "${e.minutes} min"
+                "${day.format(e.start)}\n${time.format(e.start)} – ${time.format(end)}  ·  $length" to {}
+            }
+        )
     }
 
     private fun tap(position: Int) {

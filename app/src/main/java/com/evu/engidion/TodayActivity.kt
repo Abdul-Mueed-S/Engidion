@@ -55,6 +55,10 @@ class TodayActivity : AppCompatActivity() {
             wide = true, max = 5, onClick = go(TasksActivity::class.java)
         )
 
+        // What is already in the 24 hour card is not listed or warned about again below
+        val urgentIds = urgent.map { it.id }.toSet()
+        val rest = tasks.filter { it.id !in urgentIds }
+
         // Classes
         val classes = db.slots().filter {
             it.day == nowCal.get(Calendar.DAY_OF_WEEK) && it.subjectId in subjects
@@ -78,19 +82,24 @@ class TodayActivity : AppCompatActivity() {
 
         // Tests and submissions in the next 14 days, hot ones first by date
         val horizon = now + 14 * Dash.DAY
-        val tests = tasks.filter { it.kind == "Test" && it.nextDue() < horizon }
+        val tests = rest.filter { it.kind == "Test" && it.nextDue() < horizon }
         board.card(
             "TESTS", "${tests.size}", tests.map { Dash.line(it, now) },
             "No tests in the next 2 weeks", onClick = go(TasksActivity::class.java)
         )
-        val subs = tasks.filter { it.kind == "Submission" && it.nextDue() < horizon }
+        val exams = rest.filter { it.kind == "Exam" && it.nextDue() < now + 30 * Dash.DAY }
+        board.card(
+            "EXAMS", "${exams.size}", exams.map { Dash.line(it, now) },
+            "No exams in the next month", onClick = go(TasksActivity::class.java)
+        )
+        val subs = rest.filter { it.kind == "Submission" && it.nextDue() < horizon }
         board.card(
             "SUBMISSIONS", "${subs.size}", subs.map { Dash.line(it, now) },
             "No submissions in the next 2 weeks", onClick = go(AssignmentsActivity::class.java)
         )
 
         // Other tasks: late or due today
-        val other = tasks.filter { it.kind.isEmpty() && (it.nextDue() < now || it.fallsOn(dayStart)) }
+        val other = rest.filter { it.kind.isEmpty() && (it.nextDue() < now || it.fallsOn(dayStart)) }
         board.card(
             "TASKS", "${other.size}", other.map { Dash.line(it, now) },
             "No other tasks for today", onClick = go(TasksActivity::class.java)

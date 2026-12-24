@@ -18,6 +18,9 @@ object ClassAlerts {
     const val END = "com.evu.engidion.CLASS_END"
     const val MARK = "com.evu.engidion.CLASS_MARK"
     const val LATER = "com.evu.engidion.CLASS_LATER"
+    const val START = "com.evu.engidion.CLASS_START"
+    const val CANCEL = "com.evu.engidion.CLASS_CANCEL"
+    const val ADD = "com.evu.engidion.CLASS_ADD"
     const val WEEKLY = "com.evu.engidion.WEEKLY"
     private const val BASE = 700_000
     private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -38,9 +41,12 @@ object ClassAlerts {
         present: Boolean = false, time: Long = 0L
     ) = PendingIntent.getBroadcast(
         c,
-        BASE + slot.toInt() * 4 + when {
+        BASE + slot.toInt() * 8 + when {
             action == END -> 0
             action == LATER -> 3
+            action == START -> 4
+            action == CANCEL -> 5
+            action == ADD -> if (present) 6 else 7
             present -> 1
             else -> 2
         },
@@ -51,11 +57,14 @@ object ClassAlerts {
     )
 
     /** The next time a class of [slot] ends, after [after]. */
-    fun nextEnd(slot: Slot, after: Long): Long {
+    fun nextEnd(slot: Slot, after: Long) = nextAt(slot, slot.end, after)
+
+    /** The next time the clock shows [minutes] after midnight on the day of [slot], after [after]. */
+    fun nextAt(slot: Slot, minutes: Int, after: Long): Long {
         val c = Calendar.getInstance().apply {
             timeInMillis = after
-            set(Calendar.HOUR_OF_DAY, slot.end / 60)
-            set(Calendar.MINUTE, slot.end % 60)
+            set(Calendar.HOUR_OF_DAY, minutes / 60)
+            set(Calendar.MINUTE, minutes % 60)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
@@ -70,10 +79,12 @@ object ClassAlerts {
     fun rescheduleAll(context: Context) {
         val db = Db.get(context)
         val known = prefs(context).getStringSet("class_alarm_ids", emptySet()).orEmpty()
-        known.mapNotNull { it.toLongOrNull() }.forEach { alarms(context).cancel(pending(context, END, it)) }
+        known.mapNotNull { it.toLongOrNull() }.forEach {
+            alarms(context).cancel(pending(context, END, it)); alarms(context).cancel(pending(context, START, it))
+        }
         val slots = db.slots()
-        slots.forEach { alarms(context).cancel(pending(context, END, it.id)) }
-        val chosen = if (enabled(context)) {
+        slots.forEach { alarms(context).cancel(pending(context, END, it.id)); alarms(context).cancel(pending(context, START, it.id)) }
+        val chosen = if (enabled(context) || FocusHome.auto(context)) {
             val subjects = db.subjects().map { it.id }.toSet()
             slots.filter { it.subjectId in subjects }
         } else {
@@ -81,13 +92,16 @@ object ClassAlerts {
         }
         val now = System.currentTimeMillis()
         chosen.forEach { slot ->
-            val at = nextEnd(slot, now)
-            val intent = pending(context, END, slot.id, slot.subjectId)
-            if (Reminders.canBeExact(context)) {
-                alarms(context).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-            } else {
-                alarms(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+            fun set(kind: String, at: Long) {
+                val intent = pending(context, kind, slot.id, slot.subjectId, time = at)
+                if (Reminders.canBeExact(context)) {
+                    alarms(context).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+                } else {
+                    alarms(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+                }
             }
+            set(END, nextEnd(slot, now))
+            set(START, nextAt(slot, slot.start, now))
         }
         prefs(context).edit()
             .putStringSet("class_alarm_ids", chosen.map { "${it.id}" }.toSet()).apply()
@@ -108,13 +122,74 @@ object ClassAlerts {
         val notification = NotificationCompat.Builder(context, "classes")
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Did you attend ${subject.name}?")
-            .setContentText("Your class has just ended. Later keeps it under Unregistered.")
+            .setContentText("Your class has just ended. Swipe away to answer later under Unregistered.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
             .setAutoCancel(true)
             .addAction(0, "Present", pending(context, MARK, slot, subject.id, true, time))
             .addAction(0, "Absent", pending(context, MARK, slot, subject.id, false, time))
-            .addAction(0, "Later", pending(context, LATER, slot, subject.id, false, time))
+            .addAction(0, "Cancelled", pending(context, CANCEL, slot, subject.id, false, time))
+            .build()
+        manager.notify(BASE + slot.toInt(), notification)
+    }
+
+    // ---- classes that did not happen. Remembered by subject and day so the end-of-class question skips them.
+    private fun dayKey(subject: Long, time: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = time }
+        return "$subject:${c.get(Calendar.YEAR)}:${c.get(Calendar.DAY_OF_YEAR)}"
+    }
+
+    fun markCancelled(c: Context, subject: Long, time: Long) {
+        val set = prefs(c).getStringSet("class_cancelled", emptySet()).orEmpty().toMutableSet()
+        if (set.size > 60) set.clear()
+        set.add(dayKey(subject, time))
+        prefs(c).edit().putStringSet("class_cancelled", set).apply()
+    }
+
+    fun isCancelled(c: Context, subject: Long, time: Long) =
+        dayKey(subject, time) in prefs(c).getStringSet("class_cancelled", emptySet()).orEmpty()
+
+    private fun channel(context: Context): NotificationManagerCompat? {
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return null
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel("classes", "Class attendance", NotificationManager.IMPORTANCE_HIGH))
+        }
+        return manager
+    }
+
+    /** When a class starts: present, absent or cancelled. Unanswered classes wait under Unregistered. */
+    @SuppressLint("MissingPermission")
+    fun askStart(context: Context, subject: Subject, slot: Long, time: Long) {
+        val manager = channel(context) ?: return
+        val open = PendingIntent.getActivity(context, 0, Intent(context, AttendanceActivity::class.java), FLAGS)
+        val notification = NotificationCompat.Builder(context, "classes")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("${subject.name} is starting")
+            .setContentText("Are you attending? Unanswered classes wait under Unregistered.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .addAction(0, "Present", pending(context, MARK, slot, subject.id, true, time))
+            .addAction(0, "Absent", pending(context, MARK, slot, subject.id, false, time))
+            .addAction(0, "Cancelled", pending(context, CANCEL, slot, subject.id, false, time))
+            .build()
+        manager.notify(BASE + slot.toInt(), notification)
+    }
+
+    /** Offered right after an answer, for a day with two classes of the same subject. */
+    @SuppressLint("MissingPermission")
+    fun askMore(context: Context, subject: Subject, slot: Long, present: Boolean) {
+        val manager = channel(context) ?: return
+        val notification = NotificationCompat.Builder(context, "classes")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Marked ${if (present) "present" else "absent"} for ${subject.name}")
+            .setContentText("Two classes today? Add another.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setTimeoutAfter(120_000)
+            .setAutoCancel(true)
+            .addAction(0, "+ Present", pending(context, ADD, slot, subject.id, true))
+            .addAction(0, "+ Absent", pending(context, ADD, slot, subject.id, false))
             .build()
         manager.notify(BASE + slot.toInt(), notification)
     }
@@ -129,27 +204,65 @@ class ClassReceiver : BroadcastReceiver() {
         val slot = intent.getLongExtra("slot", 0L)
         val db = Db.get(context)
         when (intent.action) {
-            ClassAlerts.END -> {
-                val now = System.currentTimeMillis()
-                db.subjects().find { it.id == intent.getLongExtra("subject", 0L) }?.let {
-                    // Stays under Unregistered until the user answers
-                    db.addPending(it.id, now)
-                    ClassAlerts.ask(context, it, slot, now)
+            ClassAlerts.START -> {
+                val at = intent.getLongExtra("time", 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
+                val subject = db.subjects().find { it.id == intent.getLongExtra("subject", 0L) }
+                val s = db.slots().find { it.id == slot }
+                if (subject != null) {
+                    if (s != null) FocusHome.begin(context, "class", at + (s.end - s.start) * 60_000L)
+                    if (ClassAlerts.enabled(context)) {
+                        db.addPending(subject.id, at)
+                        ClassAlerts.askStart(context, subject, slot, at)
+                    }
                 }
-                // Sets next week's alarm
+                ClassAlerts.rescheduleAll(context)
+            }
+            ClassAlerts.END -> {
+                val end = intent.getLongExtra("time", 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
+                val subject = db.subjects().find { it.id == intent.getLongExtra("subject", 0L) }
+                val s = db.slots().find { it.id == slot }
+                FocusHome.finish(context, "class")
+                if (subject != null && s != null && ClassAlerts.enabled(context)) {
+                    val length = (s.end - s.start) * 60_000L
+                    val from = end - length - 5 * 60_000L
+                    val open = db.pending().firstOrNull { it.subjectId == subject.id && it.time >= from }
+                    when {
+                        // Still unanswered: ask again
+                        open != null -> ClassAlerts.ask(context, subject, slot, open.time)
+                        // Never asked at the start, and not cancelled or answered: ask now
+                        !ClassAlerts.isCancelled(context, subject.id, end) && db.log(subject.id).none { it.time >= from } -> {
+                            db.addPending(subject.id, end - length)
+                            ClassAlerts.ask(context, subject, slot, end - length)
+                        }
+                    }
+                }
                 ClassAlerts.rescheduleAll(context)
             }
             ClassAlerts.MARK -> {
                 val id = intent.getLongExtra("subject", 0L)
                 val time = intent.getLongExtra("time", 0L)
-                if (db.subject(id) != null) {
-                    db.markAt(
-                        id, intent.getBooleanExtra("present", false),
-                        if (time > 0) time else System.currentTimeMillis()
-                    )
+                val present = intent.getBooleanExtra("present", false)
+                val subject = db.subject(id)
+                if (subject != null) {
+                    db.markAt(id, present, if (time > 0) time else System.currentTimeMillis())
                     db.deletePendingFor(id, time)
                     AttendanceWidget.refresh(context)
+                    ClassAlerts.askMore(context, subject, slot, present)
+                } else ClassAlerts.stop(context, slot)
+            }
+            ClassAlerts.ADD -> {
+                val id = intent.getLongExtra("subject", 0L)
+                if (db.subject(id) != null) {
+                    db.markAt(id, intent.getBooleanExtra("present", false), System.currentTimeMillis())
+                    AttendanceWidget.refresh(context)
                 }
+                ClassAlerts.stop(context, slot)
+            }
+            ClassAlerts.CANCEL -> {
+                val id = intent.getLongExtra("subject", 0L)
+                val time = intent.getLongExtra("time", 0L)
+                db.deletePendingFor(id, time)
+                ClassAlerts.markCancelled(context, id, if (time > 0) time else System.currentTimeMillis())
                 ClassAlerts.stop(context, slot)
             }
             ClassAlerts.LATER -> ClassAlerts.stop(context, slot)

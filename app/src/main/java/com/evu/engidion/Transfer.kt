@@ -31,7 +31,9 @@ class Selection(
     val files: Boolean,
     val attendance: Boolean,
     /** Marks, grades, term work, exit survey and study time. Subject packs leave these out. */
-    val marks: Boolean = true
+    val marks: Boolean = true,
+    /** Older versions of files. Subject packs leave these out. */
+    val versions: Boolean = true
 )
 
 /** One tickable row: a subject, or all the tasks of a semester. */

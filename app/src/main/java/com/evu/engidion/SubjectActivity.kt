@@ -130,6 +130,13 @@ class SubjectActivity : ListActivity() {
                     .let { if (it > 0) "$it submission(s) pending" else "" }
             ).filter { it.isNotEmpty() }.joinToString("  ·  ")
             if (subject != null) {
+                menu.add("Exam mode").setOnMenuItemClickListener {
+                    startActivity(
+                        android.content.Intent(this@SubjectActivity, ExamActivity::class.java)
+                            .putExtra("id", subjectId)
+                    )
+                    true
+                }
                 menu.add("Scratchpad").setOnMenuItemClickListener {
                     startActivity(
                         android.content.Intent(this@SubjectActivity, NotesActivity::class.java)

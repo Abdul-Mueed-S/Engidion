@@ -127,6 +127,7 @@ object Widgets {
             lines.add(Line(label, it.title, when (it.kind) {
                 "Submission" -> "SUBMIT"
                 "Test" -> "TEST"
+                "Exam" -> "EXAM"
                 else -> it.subject.take(6).uppercase()
             }, color, openTasks))
         }
@@ -146,6 +147,7 @@ object Widgets {
                 when (it.kind) {
                     "Submission" -> "SUBMIT"
                     "Test" -> "TEST"
+                    "Exam" -> "EXAM"
                     else -> it.subject.take(6).uppercase()
                 },
                 color, openTasks

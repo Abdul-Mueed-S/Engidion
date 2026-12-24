@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <queries>
         <package android:name="com.anthropic.claude" />
@@ -22,6 +23,8 @@
     <application
         android:name=".App"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/ic_logo"
         android:label="Engidion"
         android:roundIcon="@drawable/ic_logo"
@@ -76,6 +79,7 @@
         <activity android:name=".TasksActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".TodayActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".SearchActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ExamActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".TrashActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".TimetableActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity android:name=".CalendarActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation" />
@@ -202,5 +206,27 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <service
+            android:name=".LauncherTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat"
+            android:label="Engidion home"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".LockService"
+            android:exported="true"
+            android:label="Engidion double-tap to lock"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/lock_service" />
+        </service>
     </application>
 </manifest>

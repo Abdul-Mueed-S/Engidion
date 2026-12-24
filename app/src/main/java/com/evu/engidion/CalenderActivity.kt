@@ -1,6 +1,7 @@
 package com.evu.engidion
 
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.SpannableString
@@ -144,6 +145,7 @@ class CalendarActivity : AppCompatActivity() {
         val ink = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
         val muted = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
         val error = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError, Color.RED)
+        val exam = 0xFFF2A33A.toInt()
         val today = dayStart(System.currentTimeMillis())
 
         title.text = DateFormat.format("MMMM yyyy", month).toString()
@@ -160,16 +162,20 @@ class CalendarActivity : AppCompatActivity() {
             val onDay = tasks.filter { it.fallsOn(start) }
             val colours = listOf(
                 if (hasClass) muted else Color.TRANSPARENT,
-                if (onDay.any { it.kind != "Test" }) accent else Color.TRANSPARENT,
+                if (onDay.any { it.kind != "Test" && it.kind != "Exam" }) accent else Color.TRANSPARENT,
                 if (onDay.any { it.kind == "Test" }) error else Color.TRANSPARENT
             )
             colours.forEachIndexed { i, color ->
                 dots.setSpan(android.text.style.ForegroundColorSpan(color), i, i + 1, 0)
             }
+            val examDay = onDay.any { it.kind == "Exam" }
             val text = TextView(this).apply {
                 gravity = Gravity.CENTER
-                setTextColor(if (start == selected) Color.WHITE else ink)
-                this.text = android.text.TextUtils.concat("$day\n", dots)
+                setTextColor(if (start == selected) Color.WHITE else if (examDay) Color.BLACK else ink)
+                this.text = android.text.TextUtils.concat("$day\n", if (examDay) SpannableString("EXAM").apply {
+                    setSpan(android.text.style.RelativeSizeSpan(0.55f), 0, 4, 0)
+                    setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, 4, 0)
+                } else dots)
                 textSize = if (landscape) 12f else 14f
                 setLineSpacing(0f, if (landscape) 0.7f else 0.8f)
                 if (start == selected) {
@@ -177,10 +183,24 @@ class CalendarActivity : AppCompatActivity() {
                         cornerRadius = dp(12).toFloat()
                         setColor(accent)
                     }
+                } else if (examDay) {
+                    // Exam days are filled in a warm colour so they stand out from classes and tasks
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(exam)
+                        if (start == today) setStroke(dp(2), accent)
+                    }
                 } else if (start == today) {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(12).toFloat()
                         setStroke(dp(1), accent)
+                    }
+                }
+                if (start == selected && examDay) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(accent)
+                        setStroke(dp(3), exam)
                     }
                 }
                 setOnClickListener {
@@ -212,7 +232,7 @@ class CalendarActivity : AppCompatActivity() {
                     t.title,
                     listOfNotNull(if (t.done) "Done" else null, t.kind.ifEmpty { null }, t.subject.ifEmpty { null }, formatWhen(t.due))
                         .joinToString(" · "),
-                    DateFormat.format("h:mm\na", t.due).toString(),
+                    if (t.kind == "Exam") "EXAM" else DateFormat.format("h:mm\na", t.due).toString(),
                     grouped = true, section = if (i == 0) "Tasks" else null, trailing = Trailing.NONE
                 )
             )
@@ -222,7 +242,7 @@ class CalendarActivity : AppCompatActivity() {
         strip.showNow = selected == today
         strip.marks = dayTasks.map {
             val c = Calendar.getInstance().apply { timeInMillis = it.due }
-            DayStripView.Mark(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE), if (it.kind == "Test") error else accent, it.title)
+            DayStripView.Mark(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE), if (it.kind == "Exam") exam else if (it.kind == "Test") error else accent, it.title)
         }
         strip.blocks = slots.filter { it.day == weekday }.map { WeekGridView.Block(it, subjects.getValue(it.subjectId)) }
         val hasStrip = strip.blocks.isNotEmpty() || strip.marks.isNotEmpty()

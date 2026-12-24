@@ -72,6 +72,23 @@ object Backup {
                             zip.closeEntry()
                             items.put(json.put("entry", entry).put("fileName", file.name))
                             count++
+                            if (pick?.versions != false) {
+                                val older = JSONArray()
+                                db.versions(item.id).sortedBy { it.id }.forEach { v ->
+                                    val old = File(v.path)
+                                    if (old.exists()) {
+                                        val name = "versions/${v.id}"
+                                        zip.putNextEntry(ZipEntry(name))
+                                        old.inputStream().use { it.copyTo(zip) }
+                                        zip.closeEntry()
+                                        older.put(
+                                            JSONObject().put("entry", name).put("fileName", old.name)
+                                                .put("mime", v.mime).put("time", v.time)
+                                        )
+                                    }
+                                }
+                                json.put("versions", older)
+                            }
                         }
                     }
                 }
@@ -162,12 +179,21 @@ object Backup {
 
     /**
      * Merges the backup into the app, or replaces everything when [replace] is true.
-     * Subjects and items change in one transaction, so a failure leaves them as they were.
+     * Both databases change inside transactions, so a failure leaves the data as it was.
      */
     fun restore(context: Context, uri: Uri, replace: Boolean, pick: Selection? = null): Int {
         val temp = File(context.cacheDir, "restore").apply {
             deleteRecursively()
             mkdirs()
+        }
+        // Files copied into the app by this restore, removed again if it fails
+        val created = mutableListOf<File>()
+        var committed = false
+        fun keep(source: File, name: String): String {
+            val target = Storage.newFile(context, name)
+            created.add(target)
+            source.copyTo(target)
+            return target.absolutePath
         }
         try {
             var data: String? = null
@@ -194,12 +220,14 @@ object Backup {
             val tasks = taskData?.let { JSONArray(it) }
 
             val db = Db.get(context)
-            // Deleted things are gone too when everything is replaced
-            if (replace) db.emptyTrash()
             val oldSubjects = if (replace) db.allSubjects() else emptyList()
-            val oldFiles = oldSubjects.flatMap { db.items(it.id) }
-                .filter { it.type == "file" }
-                .map { File(it.value) }
+            val oldFiles = if (replace) db.allFilePaths().map { File(it) } else emptyList()
+            val taskDb = TaskDb.get(context)
+            val oldTasks = if (replace && tasks != null) {
+                (taskDb.everything() + taskDb.trashed().map { it.first }).map { it.id }
+            } else {
+                emptyList()
+            }
 
             val subjectOrder = mutableListOf<Pair<Int, Long>>()
             val itemOrder = mutableListOf<Pair<Int, Long>>()
@@ -207,6 +235,8 @@ object Backup {
             val added = db.transaction {
                 if (replace) {
                     db.writableDatabase.delete("ocr", null, null)
+                    db.writableDatabase.delete("versions", null, null)
+                    db.writableDatabase.delete("pending", null, null)
                     db.writableDatabase.delete("timetable", null, null)
                     db.writableDatabase.delete("items", null, null)
                     db.writableDatabase.delete("attendance_log", null, null)
@@ -292,25 +322,29 @@ object Backup {
                         if (type == "file" && source == null) error("Backup is incomplete")
                         val detail = source?.length()?.toString() ?: o.getString("value")
                         if (listOf(title, type, detail) in present) continue
-                        val value = if (source != null) {
-                            val target = Storage.newFile(context, o.getString("fileName"))
-                            source.copyTo(target)
-                            target.absolutePath
-                        } else {
-                            detail
-                        }
-                        db.addItem(
+                        val value = if (source != null) keep(source, o.getString("fileName")) else detail
+                        val itemId = db.addItem(
                             id, title, type, value, o.getString("mime"),
                             o.optString("unit"), o.optBoolean("fav")
                         )
                         if (o.has("order")) {
-                            itemOrder.add(o.getInt("order") to db.items(id).maxOf { it.id })
+                            itemOrder.add(o.getInt("order") to itemId)
+                        }
+                        o.optJSONArray("versions")?.let { older ->
+                            for (k in 0 until older.length()) {
+                                val v = older.getJSONObject(k)
+                                val old = files[v.getString("entry")] ?: error("Backup is incomplete")
+                                db.addVersion(itemId, keep(old, v.getString("fileName")), v.getString("mime"), v.getLong("time"))
+                            }
                         }
                         count++
                     }
                 }
+                // Inside the same transaction: a bad task list undoes the subjects too
+                if (tasks != null) restoreTasks(context, tasks, replace, pick)
                 count
             }
+            committed = true
 
             // Old files go only after the new data is safely stored
             oldFiles.forEach {
@@ -328,48 +362,47 @@ object Backup {
                     .forEach { editor.putString(it, sorting.getString(it)) }
                 editor.apply()
             }
-            if (tasks != null) restoreTasks(context, tasks, replace, pick)
-            ClassAlerts.rescheduleAll(context)
+            oldTasks.forEach { Reminders.cancel(context, it) }
+            Reminders.rescheduleAll(context)
+            Widgets.refresh(context)
             Ocr.sweep(context)
             return added
         } finally {
+            if (!committed) created.forEach {
+                it.delete()
+                it.parentFile?.delete()
+            }
             temp.deleteRecursively()
         }
     }
 
     private fun restoreTasks(context: Context, tasks: JSONArray, replace: Boolean, pick: Selection?) {
         val db = TaskDb.get(context)
-        if (replace) {
-            db.purgeTrash(Long.MAX_VALUE)
-            db.everything().forEach {
-                Reminders.cancel(context, it.id)
-                db.delete(it.id)
-            }
-        }
-        val present = db.everything().map { Triple(it.title, it.due, it.sem) }.toSet()
-        val order = mutableListOf<Pair<Int, Long>>()
-        for (i in 0 until tasks.length()) {
-            if (pick != null && i.toLong() !in pick.tasks) continue
-            val o = tasks.getJSONObject(i)
-            val task = Task(
-                0L, o.getString("title"), o.optString("note"), o.optString("subject"),
-                o.getLong("due"), o.optInt("lead"), o.optInt("every"), o.optBoolean("done"),
-                o.optInt("sem", 1), o.optString("kind")
-            )
-            if (Triple(task.title, task.due, task.sem) !in present) {
-                val id = db.save(task)
-                o.optJSONArray("steps")?.let { list ->
-                    for (k in 0 until list.length()) {
-                        val st = list.getJSONObject(k)
-                        db.addStep(id, st.getString("text"))
-                        if (st.optBoolean("done")) db.steps(id).lastOrNull()?.let { db.setStep(it.id, true) }
+        db.transaction {
+            if (replace) db.clearAll()
+            val present = db.everything().map { Triple(it.title, it.due, it.sem) }.toSet()
+            val order = mutableListOf<Pair<Int, Long>>()
+            for (i in 0 until tasks.length()) {
+                if (pick != null && i.toLong() !in pick.tasks) continue
+                val o = tasks.getJSONObject(i)
+                val task = Task(
+                    0L, o.getString("title"), o.optString("note"), o.optString("subject"),
+                    o.getLong("due"), o.optInt("lead"), o.optInt("every"), o.optBoolean("done"),
+                    o.optInt("sem", 1), o.optString("kind")
+                )
+                if (Triple(task.title, task.due, task.sem) !in present) {
+                    val id = db.save(task)
+                    o.optJSONArray("steps")?.let { list ->
+                        for (k in 0 until list.length()) {
+                            val st = list.getJSONObject(k)
+                            db.addStep(id, st.getString("text"))
+                            if (st.optBoolean("done")) db.steps(id).lastOrNull()?.let { db.setStep(it.id, true) }
+                        }
                     }
+                    if (o.has("order")) order.add(o.getInt("order") to id)
                 }
-                if (o.has("order")) order.add(o.getInt("order") to id)
             }
+            restoreOrder(context, "order_tasks", order)
         }
-        restoreOrder(context, "order_tasks", order)
-        Reminders.rescheduleAll(context)
-        Widgets.refresh(context)
     }
 }

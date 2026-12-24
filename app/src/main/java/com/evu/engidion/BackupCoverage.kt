@@ -28,6 +28,7 @@ fun AppCompatActivity.backupCoverage() {
     val included = listOf(
         yes("Subjects", "${subjects.size} with colours, icons, categories and order"),
         yes("Files", "${files.size - notes} (${Formatter.formatShortFileSize(this, bytes)})"),
+        yes("Older file versions", "${items.sumOf { db.versions(it.id).size }}"),
         yes("Links", "${items.count { it.type == "link" }}"),
         yes("Notes", "$notes"),
         yes("Tasks", "$tasks"),

@@ -60,7 +60,7 @@ private fun AppCompatActivity.buildAndShare(ids: Set<Long>) {
         }
         val file = File(folder, "$label.engidion")
         val ok = try {
-            Backup.write(app, Uri.fromFile(file), Selection(ids, emptySet(), true, false, false))
+            Backup.write(app, Uri.fromFile(file), Selection(ids, emptySet(), true, false, false, false))
             true
         } catch (e: Exception) {
             false

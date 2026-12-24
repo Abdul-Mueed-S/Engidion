@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock_service_description">Lets the Engidion home screen lock your phone when you double-tap an empty spot. It does not read anything on your screen.</string>
+</resources>

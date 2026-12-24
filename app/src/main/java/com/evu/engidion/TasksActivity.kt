@@ -84,7 +84,7 @@ class TasksActivity : ListActivity() {
 
     private fun refresh() {
         findViewById<ChipGroup>(R.id.chips).show(
-            listOf("Upcoming", "Submissions", "Tests", "Done"), filter
+            listOf("Upcoming", "Submissions", "Tests", "Exams", "Done"), filter
         ) {
             filter = it
             refresh()
@@ -94,6 +94,7 @@ class TasksActivity : ListActivity() {
                 "Done" -> it.done
                 "Submissions" -> !it.done && it.kind == "Submission"
                 "Tests" -> !it.done && it.kind == "Test"
+                "Exams" -> !it.done && it.kind == "Exam"
                 else -> !it.done
             }
         }
@@ -315,6 +316,7 @@ class TasksActivity : ListActivity() {
         var kind = draft?.get(6) ?: task?.kind ?: when (filter) {
             "Submissions" -> "Submission"
             "Tests" -> "Test"
+            "Exams" -> "Exam"
             else -> ""
         }
 
@@ -391,7 +393,7 @@ class TasksActivity : ListActivity() {
             }
         }
         button({ "Type: " + kind.ifEmpty { "None" } }) { view ->
-            choose(listOf("None", "Submission", "Test")) {
+            choose(listOf("None", "Submission", "Test", "Exam")) {
                 kind = if (it == "None") "" else it
                 view.text = "Type: $it"
             }

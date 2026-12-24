@@ -60,7 +60,7 @@ class FileHit(val item: Item, val subjectId: Long, val subject: String, val sem:
 data class Mark(val id: Long, val time: Long, val present: Boolean)
 
 class Db private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, "vault.db", null, 8) {
+    SQLiteOpenHelper(context, "vault.db", null, 9) {
 
     companion object {
         private const val ITEM_COLUMNS = "SELECT id, title, type, value, mime, unit, fav FROM items"
@@ -77,7 +77,7 @@ class Db private constructor(private val context: Context) :
             "CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, subject_id INTEGER NOT NULL, " +
                     "title TEXT NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL, mime TEXT NOT NULL)"
         )
-        onUpgrade(db, 1, 8)
+        onUpgrade(db, 1, 9)
     }
 
     // Each step runs once, in order, inside one transaction
@@ -142,6 +142,14 @@ class Db private constructor(private val context: Context) :
                         "survey INTEGER NOT NULL DEFAULT 0)"
             )
         }
+        if (oldVersion < 9) {
+            // Lookups by subject or item stay quick as the library grows
+            db.execSQL("CREATE INDEX idx_items_subject ON items(subject_id, trashed)")
+            db.execSQL("CREATE INDEX idx_log_subject ON attendance_log(subject_id, time)")
+            db.execSQL("CREATE INDEX idx_versions_item ON versions(item_id)")
+            db.execSQL("CREATE INDEX idx_assess_subject ON assess(subject_id)")
+            db.execSQL("CREATE INDEX idx_study_subject ON study(subject_id)")
+        }
     }
 
     private fun <T> query(sql: String, vararg args: String, map: (Cursor) -> T): List<T> =
@@ -184,7 +192,13 @@ class Db private constructor(private val context: Context) :
         return HomeSort.apply(context, allSubjects().filter { it.sem == sem })
     }
 
-    fun subject(id: Long): Subject? = allSubjects().find { it.id == id }
+    fun subject(id: Long): Subject? = query(
+        "SELECT s.id, s.name, s.category, COUNT(i.id), s.opened, s.attended, s.held, s.sem, " +
+                "s.color, s.icon " +
+                "FROM subjects s LEFT JOIN items i ON i.subject_id = s.id AND i.trashed = 0 " +
+                "WHERE s.trashed = 0 AND s.id = ? GROUP BY s.id",
+        "$id"
+    ) { subjectOf(it) }.firstOrNull()
 
     private fun updateRow(table: String, id: Long, values: ContentValues) {
         writableDatabase.update(table, values, "id=?", arrayOf("$id"))
@@ -197,11 +211,20 @@ class Db private constructor(private val context: Context) :
             put("sem", sem)
         })
 
-    fun updateSubject(id: Long, name: String, category: String) =
+    fun updateSubject(id: Long, name: String, category: String) {
+        val old = subject(id)
         updateRow("subjects", id, ContentValues().apply {
             put("name", name)
             put("category", category)
         })
+        // Tasks point at their subject by name, so they follow a rename.
+        // Left alone when another subject of the semester shares the old name.
+        if (old != null && old.name != name &&
+            allSubjects().none { it.id != id && it.sem == old.sem && it.name == old.name }
+        ) {
+            TaskDb.get(context).renameSubject(old.name, name, old.sem)
+        }
+    }
 
     fun moveSubject(id: Long, sem: Int) =
         updateRow("subjects", id, ContentValues().apply { put("sem", sem) })
@@ -372,6 +395,20 @@ class Db private constructor(private val context: Context) :
         writableDatabase.delete("versions", "id=?", arrayOf("${version.id}"))
         replaceFile(item, version.path, version.mime, "")
     }
+
+    fun addVersion(itemId: Long, path: String, mime: String, time: Long) {
+        writableDatabase.insert("versions", null, ContentValues().apply {
+            put("item_id", itemId)
+            put("path", path)
+            put("mime", mime)
+            put("time", time)
+        })
+    }
+
+    /** Every file the app holds, including older versions and what is in the trash. */
+    fun allFilePaths(): List<String> = query(
+        "SELECT value FROM items WHERE type='file' UNION SELECT path FROM versions"
+    ) { it.getString(0) }
 
     fun deleteVersion(version: Version) {
         File(version.path).let {

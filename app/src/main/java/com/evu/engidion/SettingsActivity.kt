@@ -102,7 +102,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }
             },
-            switch("Class reminders", "Ask for attendance when a class ends", ClassAlerts.enabled(this)) {
+            switch("Class reminders", "Ask present, absent or cancelled when a class starts", ClassAlerts.enabled(this)) {
                 ClassAlerts.setEnabled(this, !ClassAlerts.enabled(this))
                 refresh()
             },

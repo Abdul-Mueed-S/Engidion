@@ -70,6 +70,12 @@ class AttendanceActivity : ListActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setupList("Attendance", adapter)
+        chart = BarChartView(this).apply {
+            format = { "${it.toInt()}%" }
+            maxValue = 100f
+            emptyText = "Mark a few classes to see your attendance"
+        }
+        addInsight(chart, 160)
         findViewById<View>(R.id.chip_scroll).visibility = View.VISIBLE
         cards = CardController(this, adapter, ::refresh, null, actions = ::actions)
         cards.dragEnabled = { !unregistered }
@@ -79,6 +85,11 @@ class AttendanceActivity : ListActivity() {
             allIds = { sorted(db.subjects()).map { it.id } }
         )
         addSortButton("attendance", sorts, ::refresh)
+        findViewById<MaterialToolbar>(R.id.toolbar).menu.add("Plan skips until…")
+            .setOnMenuItemClickListener {
+                planSkips()
+                true
+            }
         findViewById<MaterialToolbar>(R.id.toolbar).menu.add("Set target %")
             .setOnMenuItemClickListener {
                 setTarget()
@@ -127,6 +138,17 @@ class AttendanceActivity : ListActivity() {
             listOf(
                 "Mark present" to { register(entry, true) },
                 "Mark absent" to { register(entry, false) },
+                "Class cancelled" to {
+                    db.deletePending(entry.id)
+                    ClassAlerts.markCancelled(this, entry.subjectId, entry.time)
+                    refresh()
+                    undoBar("Class cancelled") {
+                        db.addPending(entry.subjectId, entry.time)
+                        refresh()
+                    }
+                },
+                "Add another class as present" to { addAnother(entry, true) },
+                "Add another class as absent" to { addAnother(entry, false) },
                 "Delete entry" to {
                     db.deletePending(entry.id)
                     refresh()
@@ -139,19 +161,38 @@ class AttendanceActivity : ListActivity() {
         )
     }
 
+    /** A second class on the same day: counted on top, and this one stays to be answered. */
+    private fun addAnother(entry: Pending, present: Boolean) {
+        db.markAt(entry.subjectId, present, entry.time + 60_000L)
+        changed()
+        toast("Added another class as ${if (present) "present" else "absent"}")
+    }
+
     private fun register(entry: Pending, present: Boolean) {
         db.markAt(entry.subjectId, present, entry.time)
         db.deletePending(entry.id)
         changed()
     }
 
+    private lateinit var chart: BarChartView
+
     private fun refresh() {
         val target = Attendance.target(this)
         findViewById<MaterialToolbar>(R.id.toolbar).subtitle =
             "Sem ${Semester.current(this)}  ·  Target $target%"
         refreshOpen()
+        chart.visibility = if (unregistered) View.GONE else View.VISIBLE
         if (unregistered) return
         shown = sorted(db.subjects())
+        val error = com.google.android.material.color.MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError, android.graphics.Color.RED)
+        val counted = shown.filter { it.held > 0 }
+        chart.title = "Attendance by subject"
+        chart.subtitle = "below target: ${counted.count { it.attended * 100 < target * it.held }}"
+        chart.target = target.toFloat()
+        chart.targetLabel = "target $target%"
+        chart.bars = counted.map {
+            BarChartView.Bar(it.name.take(4), it.attended * 100f / it.held, if (it.attended * 100 < target * it.held) error else 0)
+        }
         adapter.submit(shown.map {
             Row(
                 it.name, Attendance.status(it, target), Attendance.percent(it),
@@ -204,6 +245,41 @@ class AttendanceActivity : ListActivity() {
         "Mark absent" to { mark(ids, false) },
         "Delete subjects" to { delete(ids) }
     )
+
+    private fun planSkips() {
+        val today = java.util.Calendar.getInstance()
+        android.app.DatePickerDialog(this, { _, year, month, day ->
+            val until = java.util.Calendar.getInstance().apply { set(year, month, day) }.timeInMillis
+            showPlan(until)
+        }, today.get(java.util.Calendar.YEAR), today.get(java.util.Calendar.MONTH), today.get(java.util.Calendar.DAY_OF_MONTH))
+            .apply { datePicker.minDate = System.currentTimeMillis() - 1000 }
+            .show()
+    }
+
+    private fun showPlan(until: Long) {
+        val slots = db.slots()
+        val target = Attendance.target(this)
+        val now = System.currentTimeMillis()
+        val lines = db.subjects().mapNotNull { s ->
+            val days = slots.filter { it.subjectId == s.id }.map { it.day }
+            if (days.isEmpty()) return@mapNotNull null
+            val plan = SkipPlanner.plan(
+                s.attended, s.held, SkipPlanner.classesUntil(days, now, until), target
+            )
+            val result = plan.canSkip?.let { "can skip $it of ${plan.upcoming}" }
+                ?: "attend all ${plan.upcoming}, reaches only ${plan.bestPercent}%"
+            "${s.name}\n$result"
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Until ${android.text.format.DateFormat.format("d MMM", until)}")
+            .setMessage(
+                if (lines.isEmpty()) "Add classes to your timetable first."
+                else lines.joinToString("\n\n") +
+                        "\n\nCounts from tomorrow at $target%. Holidays and cancelled classes are not known."
+            )
+            .setPositiveButton("Close", null)
+            .show()
+    }
 
     private fun setTarget() {
         askText("Target %", "1 to 99", "${Attendance.target(this)}") { text ->
@@ -451,6 +527,9 @@ class AttendanceActivity : ListActivity() {
         menuSheet(
             s.name,
             listOf(
+                "§Two classes today" to {},
+                "Add another present" to { db.markAt(s.id, true, System.currentTimeMillis()); changed() },
+                "Add another absent" to { db.markAt(s.id, false, System.currentTimeMillis()); changed() },
                 "§Look back" to {},
                 "History calendar" to { attendanceCalendar(s) },
                 "§Fix a mistake" to {},

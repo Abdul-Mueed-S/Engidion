@@ -116,6 +116,30 @@ class TaskDb private constructor(private val context: Context) :
         writableDatabase.delete("steps", "id=?", arrayOf("$id"))
     }
 
+    fun <T> transaction(block: () -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val result = block()
+            db.setTransactionSuccessful()
+            return result
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun clearAll() {
+        writableDatabase.delete("steps", null, null)
+        writableDatabase.delete("tasks", null, null)
+    }
+
+    fun renameSubject(old: String, new: String, sem: Int) {
+        writableDatabase.update(
+            "tasks", ContentValues().apply { put("subject", new) },
+            "subject=? AND sem=?", arrayOf(old, "$sem")
+        )
+    }
+
     /** Tasks of every semester. */
     fun everything(): List<Task> = readableDatabase.rawQuery(
         "SELECT id, title, note, subject, due, lead, every, done, sem, kind FROM tasks WHERE trashed = 0", null
@@ -191,6 +215,9 @@ class TaskDb private constructor(private val context: Context) :
     }
 
     fun purgeTrash(cutoff: Long) {
+        writableDatabase.delete(
+            "steps", "task_id IN (SELECT id FROM tasks WHERE trashed > 0 AND trashed < ?)", arrayOf("$cutoff")
+        )
         writableDatabase.delete("tasks", "trashed > 0 AND trashed < ?", arrayOf("$cutoff"))
     }
 }
@@ -244,6 +271,7 @@ object Reminders {
         TaskDb.get(context).everything().forEach { schedule(context, it) }
         ClassAlerts.rescheduleAll(context)
         WeeklyReview.schedule(context)
+        StudyTimer.reschedule(context)
     }
 
     @SuppressLint("MissingPermission")

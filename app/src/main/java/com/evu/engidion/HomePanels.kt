@@ -438,7 +438,7 @@ class HomePanels(private val activity: Activity) {
             val diff = due - System.currentTimeMillis()
             val lead = if (diff < 0) "Late" else if (diff < 24 * 3600_000L) "Soon" else DateFormat.format("d MMM", due).toString()
             Line(lead, if (diff < 0) 0xFFFF8A80.toInt() else if (diff < 24 * 3600_000L) 0xFFFFD27F.toInt() else 0xFF9FD3FF.toInt(), it.title,
-                when (it.kind) { "Submission" -> "SUBMIT"; "Test" -> "TEST"; else -> it.subject.take(8).uppercase() }, it.id)
+                when (it.kind) { "Submission" -> "SUBMIT"; "Test" -> "TEST"; "Exam" -> "EXAM"; else -> it.subject.take(8).uppercase() }, it.id)
         }
     }
 }
