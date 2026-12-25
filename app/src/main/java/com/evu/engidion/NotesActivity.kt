@@ -52,6 +52,7 @@ class NotesActivity : AppCompatActivity() {
         item = db.items(subjectId).firstOrNull { it.title == TITLE && it.mime == "text/plain" }
         saved = item?.let { runCatching { File(it.value).readText() }.getOrNull() }.orEmpty()
         box.setText(saved)
+        box.noCommands()
         box.setSelection(box.text.length)
         box.onTextChanged {
             handler.removeCallbacks(saveSoon)

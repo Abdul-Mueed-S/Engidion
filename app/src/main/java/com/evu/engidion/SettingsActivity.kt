@@ -86,6 +86,25 @@ class SettingsActivity : AppCompatActivity() {
         )
 
         group("Study",
+            chevron("My rules", "When this happens, do that") { startActivity(Intent(this, RulesActivity::class.java)) },
+            chevron("Screen time", "Time spent in each app") { startActivity(Intent(this, ScreenTimeActivity::class.java)) },
+            switch("Block Shorts and Reels", if (Shorts.on(this) && !LockService.ready()) "Also turn on Engidion in Accessibility" else "Goes back when they open", Shorts.on(this)) {
+                Shorts.set(this, !Shorts.on(this))
+                if (Shorts.on(this) && !LockService.ready()) {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Accessibility access")
+                        .setMessage(getString(R.string.lock_service_description))
+                        .setPositiveButton("Continue") { _, _ ->
+                            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                        .setNegativeButton("Not now", null)
+                        .show()
+                }
+                refresh()
+            },
+            chevron("Notification previews", if (NotifyService.allowed(this)) "On, shown on the launcher" else "Off") {
+                startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            },
             switch("Timer in notifications", "Shows the running timer on the lock screen, with Stop and Discard", StudyTimer.liveEnabled(this)) {
                 StudyTimer.setLiveEnabled(this, !StudyTimer.liveEnabled(this))
                 refresh()

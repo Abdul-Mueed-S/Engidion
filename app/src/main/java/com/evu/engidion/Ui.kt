@@ -370,6 +370,7 @@ fun String.properCase(): String = Regex("\\p{L}[\\p{L}\\p{N}']*").replace(trim()
 
 private fun Context.editField(field: Field, text: String) = EditText(this).apply {
     hint = field.hint
+    noCommands()
     setText(text)
     if (field.multiline) {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -492,6 +493,7 @@ fun Context.subjectDialog(
     val draft = if (subject == null) Drafts.get(this, "subject") else null
     val name = EditText(this).apply {
         hint = "Subject name"
+        noCommands()
         setText(draft?.getOrNull(0) ?: subject?.name ?: "")
         setSingleLine()
     }
@@ -500,6 +502,7 @@ fun Context.subjectDialog(
         .filter { it.isNotEmpty() }.distinct().sorted()
     val category = AutoCompleteTextView(this).apply {
         hint = "Category (optional)"
+        noCommands()
         inputType = InputType.TYPE_CLASS_TEXT
         threshold = 0
         setText(draft?.getOrNull(1) ?: subject?.category ?: "")

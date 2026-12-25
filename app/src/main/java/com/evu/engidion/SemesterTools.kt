@@ -55,11 +55,11 @@ private fun AppCompatActivity.pickCarry(
             Db.get(this).carry(chosen.map { it.id }.toSet(), current, carry)
             var tasks = 0
             if (carry.tasks) {
-                val names = chosen.map { it.name }.toSet()
                 val taskDb = TaskDb.get(this)
                 // Tasks without a subject move only when every subject moves
+                val ids = chosen.flatMap { taskDb.forSubject(it) }.map { it.id }.toSet()
                 taskDb.everything().filter {
-                    it.sem == from && (it.subject in names || (everything && it.subject.isEmpty()))
+                    it.sem == from && (it.id in ids || (everything && it.subject.isEmpty()))
                 }.forEach {
                     taskDb.save(it.copy(sem = current))
                     tasks++

@@ -278,6 +278,7 @@ class SubjectMarksActivity : ListActivity() {
             a.name,
             listOf(
                 "Edit" to { edit(a) },
+                "Answer sheet and files…" to { startActivity(LinkActivity.intent(this, "mark", a.id)) },
                 "Delete" to {
                     db.deleteAssessment(a.id)
                     refresh()

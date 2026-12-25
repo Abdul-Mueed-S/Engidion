@@ -34,6 +34,7 @@ class SearchActivity : AppCompatActivity() {
         val box = findViewById<EditText>(R.id.search)
         box.hint = "Subjects, files, tasks, scanned text"
         box.onTextChanged { run(box.text.toString().trim()) }
+        box.commands()
         box.requestFocus()
         run("")
     }
@@ -53,6 +54,8 @@ class SearchActivity : AppCompatActivity() {
             val tasks = TaskDb.get(app).everything().filter {
                 it.title.contains(query, true) || it.note.contains(query, true)
             }
+            val related = files.map { it.subjectId }.distinct().take(3)
+                .mapNotNull { db.subject(it) }.map { Hub.summary(app, it) }
             runOnUiThread {
                 if (mine != ticket) return@runOnUiThread
                 val rows = mutableListOf<Row>()
@@ -91,6 +94,26 @@ class SearchActivity : AppCompatActivity() {
                             grouped = true, section = if (i == 0) "Tasks" else null
                         )
                     ) { startActivity(Intent(this, TasksActivity::class.java)) }
+                }
+                // The subjects behind the file matches, with their tasks, attendance and marks
+                related.forEach { sum ->
+                    val s = sum.subject
+                    add(
+                        Row(
+                            s.name, "Attendance ${sum.attendance}  ·  ${sum.important.size} IMP file(s)", "",
+                            grouped = true, section = "Related to ${s.name}", trailing = Trailing.CHEVRON
+                        )
+                    ) { startActivity(Intent(this, ExamActivity::class.java).putExtra("id", s.id)) }
+                    sum.tasks.take(3).forEach { t ->
+                        add(Row(t.title, formatWhen(t.nextDue()), "Task", grouped = true)) {
+                            startActivity(Intent(this, TasksActivity::class.java))
+                        }
+                    }
+                    sum.marks.take(3).forEach { a ->
+                        add(Row(a.name, "${Marks.num(a.score)} / ${Marks.num(a.max)}", "Mark", grouped = true)) {
+                            startActivity(Intent(this, SubjectMarksActivity::class.java).putExtra("id", s.id))
+                        }
+                    }
                 }
                 if (rows.isEmpty()) {
                     rows.add(Row("No matches", "Nothing found for \"$query\"", "", trailing = Trailing.NONE))

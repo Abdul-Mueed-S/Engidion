@@ -85,6 +85,7 @@ class WeeklyReceiver : BroadcastReceiver() {
 class WeeklyActivity : AppCompatActivity() {
 
     private lateinit var board: DashBoard
+    private var used: Map<String, Long> = emptyMap()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -95,6 +96,12 @@ class WeeklyActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         build()
+        val app = applicationContext
+        kotlin.concurrent.thread {
+            if (!ScreenTime.allowed(app)) return@thread
+            val found = ScreenTime.usage(app, WeeklyReview.weekStart(), System.currentTimeMillis())
+            runOnUiThread { if (!isDestroyed) { used = found; build() } }
+        }
     }
 
     private fun go(target: Class<*>): () -> Unit = { startActivity(Intent(this, target)) }
@@ -162,6 +169,16 @@ class WeeklyActivity : AppCompatActivity() {
                 .mapNotNull { e -> db.subject(e.key)?.let { DashLine(it.name, "${e.value.sumOf { s -> s.minutes }} min") } },
             "No study time logged", onClick = go(StudyActivity::class.java)
         )
+
+        // Screen time beside study time
+        if (ScreenTime.allowed(this)) {
+            board.card(
+                "SCREEN TIME", ScreenTime.text(used.values.sum()),
+                used.entries.sortedByDescending { it.value }
+                    .map { DashLine(MyApps.entry(this, it.key)?.label ?: it.key, ScreenTime.text(it.value)) },
+                "No screen time yet", onClick = go(ScreenTimeActivity::class.java)
+            )
+        }
 
         // Library
         val added = db.everyItem().filter { it.added >= start }

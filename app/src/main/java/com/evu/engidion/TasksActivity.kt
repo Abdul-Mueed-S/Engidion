@@ -192,6 +192,12 @@ class TasksActivity : ListActivity() {
             listOf(
                 toggle to { setDone(setOf(task.id), !task.done) },
                 "Steps" to { steps(task) },
+                "How long will it take…" to {
+                    menuSheet("About how long", listOf(15, 30, 45, 60, 90, 120, 0).map { m ->
+                        (if (m == 0) "Not sure" else "$m minutes") to { Estimate.set(this, task.id, m) }
+                    }, icon = { Icons.TIMER })
+                },
+                "Files…" to { startActivity(LinkActivity.intent(this, "task", task.id)) },
                 "Edit" to { edit(task) },
                 "Delete" to { delete(setOf(task.id)) }
             )
@@ -208,6 +214,7 @@ class TasksActivity : ListActivity() {
         }
         val input = EditText(this).apply {
             hint = "New step, e.g. Write the report"
+            noCommands()
             setSingleLine()
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }
@@ -328,10 +335,12 @@ class TasksActivity : ListActivity() {
 
         val title = EditText(this).apply {
             hint = "Title, e.g. Submit lab record"
+            noCommands()
             setText(draft?.get(0) ?: task?.title ?: "")
         }
         val note = EditText(this).apply {
             hint = "Note (optional)"
+            noCommands()
             setText(draft?.get(1) ?: task?.note ?: "")
         }
         val form = LinearLayout(this).apply {

@@ -33,7 +33,7 @@ class App : Application() {
         }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, state: Bundle?) {
-                if (activity is ShareActivity || activity is CaptureActivity || activity.javaClass.`package`?.name != packageName) return
+                if (activity is ShareActivity || activity is CaptureActivity || activity is LinkActivity || activity.javaClass.`package`?.name != packageName) return
                 apply(activity)
                 versions[activity] = AppPrefs.version(activity)
                 looks[activity] = AppPrefs.themeName(activity)
@@ -60,7 +60,7 @@ class App : Application() {
             }
 
             override fun onActivityStarted(activity: Activity) {
-                if (activity is ShareActivity || activity is CaptureActivity || activity.javaClass.`package`?.name != packageName) return
+                if (activity is ShareActivity || activity is CaptureActivity || activity is LinkActivity || activity.javaClass.`package`?.name != packageName) return
                 shortcuts(activity)
             }
             override fun onActivityPaused(activity: Activity) = Unit

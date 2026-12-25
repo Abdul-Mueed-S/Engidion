@@ -32,6 +32,7 @@ object Backup {
 
     /** Writes every semester into one zip, or only what [pick] ticks. Returns the number of items saved. */
     fun write(context: Context, uri: Uri, pick: Selection? = null): Int {
+        val keys = HashMap<String, Map<Long, String>>()
         val db = Db.get(context)
         var count = 0
         val output = context.contentResolver.openOutputStream(uri) ?: error("Cannot write")
@@ -72,6 +73,17 @@ object Backup {
                             zip.closeEntry()
                             items.put(json.put("entry", entry).put("fileName", file.name))
                             count++
+                            json.put("tags", JSONArray(db.tags(item.id)))
+                            if (pick?.versions != false) json.put("pinned", "${item.id}" in Pins.ids(context))
+                            if (pick?.versions != false) {
+                                val links = JSONArray()
+                                db.linksOf(item.id).forEach { (kind, ref, page) ->
+                                    keys.getOrPut(kind) { LinkKeys.all(context, kind) }[ref]?.let { key ->
+                                        links.put(JSONObject().put("kind", kind).put("key", key).put("page", page))
+                                    }
+                                }
+                                json.put("links", links)
+                            }
                             if (pick?.versions != false) {
                                 val older = JSONArray()
                                 db.versions(item.id).sortedBy { it.id }.forEach { v ->
@@ -155,6 +167,7 @@ object Backup {
                         .put("done", it.done)
                         .put("sem", it.sem)
                         .put("kind", it.kind)
+                        .put("estimate", Estimate.of(context, it.id))
                         .put(
                             "steps",
                             JSONArray().also { arr ->
@@ -171,7 +184,9 @@ object Backup {
             SORT_KEYS.forEach { sorting.put(it, sortPrefs(context).getString(it, null)) }
             text(
                 "data.json",
-                JSONObject().put("subjects", subjects).put("sorting", sorting).toString()
+                JSONObject().put("subjects", subjects).put("sorting", sorting)
+                    .apply { if (pick?.versions != false) put("rules", Rules.raw(context)) }
+                    .toString()
             )
         }
         return count
@@ -188,6 +203,7 @@ object Backup {
         }
         // Files copied into the app by this restore, removed again if it fails
         val created = mutableListOf<File>()
+        val toLink = mutableListOf<Pair<Long, JSONArray>>()
         var committed = false
         fun keep(source: File, name: String): String {
             val target = Storage.newFile(context, name)
@@ -235,6 +251,8 @@ object Backup {
             val added = db.transaction {
                 if (replace) {
                     db.writableDatabase.delete("ocr", null, null)
+                    db.writableDatabase.delete("links", null, null)
+                    db.writableDatabase.delete("tags", null, null)
                     db.writableDatabase.delete("versions", null, null)
                     db.writableDatabase.delete("pending", null, null)
                     db.writableDatabase.delete("timetable", null, null)
@@ -330,6 +348,9 @@ object Backup {
                         if (o.has("order")) {
                             itemOrder.add(o.getInt("order") to itemId)
                         }
+                        if (o.optBoolean("pinned") && "$itemId" !in Pins.ids(context)) Pins.toggle(context, itemId)
+                        o.optJSONArray("tags")?.let { t -> db.setTags(itemId, List(t.length()) { t.getString(it) }) }
+                        o.optJSONArray("links")?.let { toLink.add(itemId to it) }
                         o.optJSONArray("versions")?.let { older ->
                             for (k in 0 until older.length()) {
                                 val v = older.getJSONObject(k)
@@ -342,6 +363,16 @@ object Backup {
                 }
                 // Inside the same transaction: a bad task list undoes the subjects too
                 if (tasks != null) restoreTasks(context, tasks, replace, pick)
+                // Tasks, classes and marks are in place now, so attachments can find them again
+                val ids = HashMap<String, Map<String, Long>>()
+                toLink.forEach { (item, links) ->
+                    for (k in 0 until links.length()) {
+                        val l = links.getJSONObject(k)
+                        val kind = l.getString("kind")
+                        val found = ids.getOrPut(kind) { LinkKeys.all(context, kind).entries.associate { it.value to it.key } }
+                        found[l.getString("key")]?.let { db.link(kind, it, item, l.optInt("page")) }
+                    }
+                }
                 count
             }
             committed = true
@@ -355,6 +386,11 @@ object Backup {
 
             restoreOrder(context, "order_subjects", subjectOrder)
             restoreOrder(context, "order_items", itemOrder)
+            // Your own rules come back when everything is replaced, or when there are none here yet
+            val rules = root.optString("rules")
+            if (rules.isNotEmpty() && (replace || Rules.all(context).isEmpty())) {
+                Rules.save(context, Rules.parse(rules))
+            }
             val sorting = root.optJSONObject("sorting")
             if (sorting != null) {
                 val editor = sortPrefs(context).edit()
@@ -392,6 +428,7 @@ object Backup {
                 )
                 if (Triple(task.title, task.due, task.sem) !in present) {
                     val id = db.save(task)
+                    if (o.optInt("estimate") > 0) Estimate.set(context, id, o.getInt("estimate"))
                     o.optJSONArray("steps")?.let { list ->
                         for (k in 0 until list.length()) {
                             val st = list.getJSONObject(k)

@@ -84,7 +84,7 @@ object ClassAlerts {
         }
         val slots = db.slots()
         slots.forEach { alarms(context).cancel(pending(context, END, it.id)); alarms(context).cancel(pending(context, START, it.id)) }
-        val chosen = if (enabled(context) || FocusHome.auto(context)) {
+        val chosen = if (enabled(context) || FocusHome.auto(context) || Rules.usesClass(context)) {
             val subjects = db.subjects().map { it.id }.toSet()
             slots.filter { it.subjectId in subjects }
         } else {
@@ -209,6 +209,7 @@ class ClassReceiver : BroadcastReceiver() {
                 val subject = db.subjects().find { it.id == intent.getLongExtra("subject", 0L) }
                 val s = db.slots().find { it.id == slot }
                 if (subject != null) {
+                    Rules.run(context, "class_start", subject.id)
                     if (s != null) FocusHome.begin(context, "class", at + (s.end - s.start) * 60_000L)
                     if (ClassAlerts.enabled(context)) {
                         db.addPending(subject.id, at)
@@ -222,6 +223,7 @@ class ClassReceiver : BroadcastReceiver() {
                 val subject = db.subjects().find { it.id == intent.getLongExtra("subject", 0L) }
                 val s = db.slots().find { it.id == slot }
                 FocusHome.finish(context, "class")
+                if (subject != null) Rules.run(context, "class_end", subject.id)
                 if (subject != null && s != null && ClassAlerts.enabled(context)) {
                     val length = (s.end - s.start) * 60_000L
                     val from = end - length - 5 * 60_000L

@@ -80,7 +80,7 @@ class TimerActivity : AppCompatActivity() {
         if (planned > 0) {
             val left = planned * 60_000L - elapsed
             if (left <= 0) {
-                toast("Session finished. Saved ${StudyTimer.finish(this, true)} min")
+                toast("Session finished. Saved ${StudyTimer.complete(this)} min")
                 finish()
                 return
             }

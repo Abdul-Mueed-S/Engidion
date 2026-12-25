@@ -213,6 +213,7 @@ class ToolActivity : AppCompatActivity() {
                 val box = EditText(this).apply {
                     setText(field.default)
                     hint = field.hint
+                    noCommands()
                     textSize = 17f
                     setTextColor(look.ink)
                     setHintTextColor((look.muted and 0x00FFFFFF) or 0x88000000.toInt())

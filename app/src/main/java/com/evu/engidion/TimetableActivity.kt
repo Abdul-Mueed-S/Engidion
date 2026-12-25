@@ -120,7 +120,8 @@ class WeekGridView(context: Context) : View(context) {
                 val room = rect.height() - 10 * d
                 val width = (rect.width() - 10 * d).toInt().coerceAtLeast(8)
                 val nameLines = if (room > 48 * d) 3 else if (room > 30 * d) 2 else 1
-                val title = StaticLayout.Builder.obtain(b.subject.name, 0, b.subject.name.length, tp, width)
+                val label = if (Hub.below(context, b.subject)) "! ${b.subject.name}" else b.subject.name
+                val title = StaticLayout.Builder.obtain(label, 0, label.length, tp, width)
                     .setMaxLines(nameLines).setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
                 canvas.translate(rect.left + 5 * d, rect.top + 5 * d)
                 title.draw(canvas)
@@ -353,7 +354,8 @@ class TimetableActivity : ListActivity() {
                 val subject = subjects.getValue(slot.subjectId)
                 rows.add(
                     Row(
-                        subject.name, "${minutesLabel(slot.start)} – ${minutesLabel(slot.end)}",
+                        subject.name, "${minutesLabel(slot.start)} – ${minutesLabel(slot.end)}" +
+                                if (Hub.below(this, subject)) "  ·  don't skip" else "",
                         minutesLabel(slot.start), grouped = true,
                         section = if (index == 0) name else null,
                         color = subject.color.takeIf { it != 0 }, icon = Icons.SUBJECT[subject.icon]
@@ -427,7 +429,7 @@ class TimetableActivity : ListActivity() {
     private fun options(slot: Slot) {
         menuSheet(
             "${minutesLabel(slot.start)} – ${minutesLabel(slot.end)}",
-            listOf("Edit class" to { classFlow(slot) }, "Delete class" to {
+            listOf("Notes and files…" to { startActivity(LinkActivity.intent(this, "slot", slot.id)) }, "Edit class" to { classFlow(slot) }, "Delete class" to {
                 db.deleteSlot(slot.id)
                 ClassAlerts.rescheduleAll(this)
                 refresh()

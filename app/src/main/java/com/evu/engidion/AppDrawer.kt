@@ -105,7 +105,7 @@ class AppDrawer(private val activity: LauncherActivity, private val onLaunch: ()
     init {
         view.setBackgroundColor((surface and 0x00FFFFFF) or 0xEE000000.toInt())
         view.isClickable = true
-        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(8)) }
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(28), dp(8)) }
         column.addView(View(activity).apply {
             background = GradientDrawable().apply { cornerRadius = dp(3).toFloat(); setColor(variant) }
             alpha = 0.5f
@@ -134,12 +134,12 @@ class AppDrawer(private val activity: LauncherActivity, private val onLaunch: ()
             textSize = 15f
             setPadding(dp(14), 0, dp(8), 0)
             addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) { query = s.toString().trim(); if (query.isNotEmpty()) openGroup = null; render(false) }
+                override fun afterTextChanged(s: Editable?) { query = s.toString().trim(); if (query.isNotEmpty()) { openGroup = null; letter = null }; render(false) }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
             setOnEditorActionListener { _, _, _ ->
-                matches().firstOrNull()?.let { launch(it) }
+                if (!Commands.run(activity, query)) matches().firstOrNull()?.let { launch(it) }
                 true
             }
         }
@@ -156,7 +156,11 @@ class AppDrawer(private val activity: LauncherActivity, private val onLaunch: ()
     fun setApps(list: List<MyApps.Entry>) { all = list; categories.clear(); render(false) }
 
     /** Called when the drawer opens or closes. Returns true when the press was used to step back. */
-    fun reset() { openGroup = null; query = ""; search.setText(""); render(false) }
+    fun reset() { letter = null; openGroup = null; query = ""; search.setText(""); render(false) }
+
+    private var letter: Char? = null
+    fun showLetter(c: Char) { openGroup = null; search.setText(""); letter = c; render(false) }
+
     fun back(): Boolean { if (openGroup != null) { openGroup = null; render(true); return true }; return false }
     fun windowToken() = search.windowToken
     fun atTop() = !scroll.canScrollVertically(-1)
@@ -189,6 +193,10 @@ class AppDrawer(private val activity: LauncherActivity, private val onLaunch: ()
         cards.removeAllViews()
         when {
             query.isNotEmpty() -> appGrid(matches(), null)
+            letter != null -> appGrid(all.filter {
+                val first = it.label.firstOrNull()?.uppercaseChar() ?: '#'
+                it.pkg !in DrawerData.hidden(activity) && (if (letter == '#') first !in 'A'..'Z' else first == letter)
+            }, null)
             openGroup != null -> {
                 val name = openGroup!!
                 appGrid(groups().firstOrNull { it.first == name }?.second.orEmpty(), name)
@@ -341,7 +349,7 @@ class AppDrawer(private val activity: LauncherActivity, private val onLaunch: ()
     /** The row holds a few apps: when it is full, ask which one gives up its place. */
     private fun addToDock(e: MyApps.Entry) {
         val row = MyApps.docked(activity)
-        if (row.size < MyApps.DOCK) {
+        if (row.size < MyApps.dockSize(activity)) {
             MyApps.add(activity, e.pkg)
             return
         }

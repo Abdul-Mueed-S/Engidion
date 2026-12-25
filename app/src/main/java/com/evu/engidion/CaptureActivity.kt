@@ -70,6 +70,12 @@ class CaptureActivity : AppCompatActivity() {
             start(target.id, "")
             return
         }
+        // During a class, the capture files itself under that subject
+        Hub.currentClass(this)?.let { (_, s) ->
+            toast("To ${s.name} (class now)")
+            start(s.id, "")
+            return
+        }
         val subjects = db.subjects().sortedByDescending { it.opened }
         if (subjects.isEmpty()) {
             toast("Add a subject first")

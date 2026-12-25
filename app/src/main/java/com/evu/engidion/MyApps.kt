@@ -35,9 +35,11 @@ object MyApps {
 
     fun add(c: Context, pkg: String) { if (pkg !in list(c)) save(c, list(c) + pkg) }
     /** Apps in the home row: the first [DOCK] of the list that are still installed. */
-    const val DOCK = 3
+    fun vertical(c: Context) = c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getBoolean("vertical", true)
+    /** Seven fit in the list, three in the icon row. */
+    fun dockSize(c: Context) = if (vertical(c)) 7 else 3
     fun docked(c: Context): List<String> =
-        list(c).filter { c.packageManager.getLaunchIntentForPackage(it) != null }.take(DOCK)
+        list(c).filter { c.packageManager.getLaunchIntentForPackage(it) != null }.take(dockSize(c))
 
     /** Puts [pkg] where [old] is in the row. [old] stays in the Apps screen. */
     fun replaceInDock(c: Context, pkg: String, old: String) {
@@ -47,6 +49,9 @@ object MyApps {
         if (rest.remove(old)) rest.add(old)
         save(c, rest)
     }
+
+    /** Saves a dragged order. Apps not in [order] (uninstalled) are kept at the end. */
+    fun reorder(c: Context, order: List<String>) = save(c, order + (list(c) - order.toSet()))
 
     fun remove(c: Context, pkg: String) = save(c, list(c) - pkg)
 
@@ -72,7 +77,8 @@ object MyApps {
 
     fun open(c: Context, pkg: String) {
         val launch = c.packageManager.getLaunchIntentForPackage(pkg)
-        if (launch != null) c.startActivity(launch) else c.toast("That app is no longer installed")
+        if (launch == null) c.toast("That app is no longer installed")
+        else c.startActivity(launch)
     }
 }
 
@@ -244,6 +250,7 @@ class MyAppsActivity : AppCompatActivity() {
         val search = EditText(this).apply {
             hint = "Search apps"
             setSingleLine()
+            noCommands()
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
                 setColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurfaceContainerHigh, Color.DKGRAY))

@@ -13,6 +13,7 @@ import java.util.Date
 class TodayActivity : AppCompatActivity() {
 
     private lateinit var board: DashBoard
+    private var ideas: List<Insight> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -23,6 +24,11 @@ class TodayActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        val app = applicationContext
+        kotlin.concurrent.thread {
+            val found = Hub.insights(app)
+            runOnUiThread { if (!isDestroyed) { ideas = found; refresh() } }
+        }
     }
 
     private fun go(target: Class<*>): () -> Unit = { startActivity(Intent(this, target)) }
@@ -130,6 +136,11 @@ class TodayActivity : AppCompatActivity() {
             if (work.isEmpty()) "No subjects yet" else "All signed and filled",
             onClick = go(TermWorkActivity::class.java)
         )
+        if (ideas.isNotEmpty()) {
+            board.card("SUGGESTIONS", "${ideas.size}", ideas.map { DashLine(it.text) }, "", wide = true, max = 5, onClick = {
+                menuSheet("Suggestions", ideas.map { idea -> idea.text to { follow(idea) } })
+            })
+        }
         board.show()
     }
 

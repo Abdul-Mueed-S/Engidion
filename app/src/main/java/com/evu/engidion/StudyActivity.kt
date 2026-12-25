@@ -100,13 +100,23 @@ object StudyTimer {
     }
 
     /** Alarms and notifications are lost on restart: put them back, or save a session that has ended. */
+    /** A planned session reached its end: save it, then take a break if it was a Pomodoro round. */
+    fun complete(c: Context): Int {
+        if (!running(c)) return 0
+        val round = Pomodoro.state(c)
+        val saved = finish(c, true)
+        if (round != null) Pomodoro.rest(c, round)
+        return saved
+    }
+
     fun reschedule(c: Context) {
+        Pomodoro.reschedule(c)
         if (!running(c)) return
         val planned = planned(c)
         if (planned > 0) {
             val at = start(c) + planned * 60_000L
             if (at <= System.currentTimeMillis()) {
-                finish(c, true)
+                complete(c)
                 return
             }
             setAlarm(c, at)
@@ -115,8 +125,10 @@ object StudyTimer {
     }
 
     fun begin(c: Context, subject: Long, minutes: Int) {
+        Pomodoro.clear(c)
         val now = System.currentTimeMillis()
         prefs(c).edit().putLong("subject", subject).putLong("start", now).putInt("planned", minutes).apply()
+        Rules.run(c, "study_start", subject)
         if (minutes > 0) setAlarm(c, now + minutes * 60_000L)
         showLive(c)
         FocusHome.begin(c, "study", 0L)
@@ -132,6 +144,8 @@ object StudyTimer {
         if (planned > 0) minutes = minOf(minutes, planned)
         alarms(c).cancel(pending(c))
         prefs(c).edit().clear().apply()
+        Rules.run(c, "study_end", id)
+        Pomodoro.clear(c)
         FocusHome.finish(c, "study")
         NotificationManagerCompat.from(c).cancel(880_001)
         if (save && minutes >= 1) {
@@ -144,6 +158,8 @@ object StudyTimer {
 
 class StudyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Pomodoro.NEXT) return Pomodoro.next(context)
+        if (intent.action == Pomodoro.END) return Pomodoro.clear(context)
         // Buttons of the running notification
         if (intent.action == StudyTimer.STOP || intent.action == StudyTimer.DISCARD) {
             val saved = StudyTimer.finish(context, intent.action == StudyTimer.STOP)
@@ -154,6 +170,10 @@ class StudyReceiver : BroadcastReceiver() {
         }
         // The planned time is up: save the session and say so
         val finishedName = Db.get(context).subject(StudyTimer.subject(context))?.name
+        if (Pomodoro.state(context) != null) {
+            StudyTimer.complete(context)
+            return
+        }
         StudyTimer.finish(context, true)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
@@ -275,7 +295,7 @@ class StudyActivity : AppCompatActivity() {
         if (StudyTimer.running(this) && planned > 0 &&
             System.currentTimeMillis() >= StudyTimer.start(this) + planned * 60_000L
         ) {
-            toast("Saved ${StudyTimer.finish(this, true)} min")
+            toast("Saved ${StudyTimer.complete(this)} min")
         }
         handler.post(tick)
     }
@@ -309,6 +329,10 @@ class StudyActivity : AppCompatActivity() {
             )
             todo.add { startActivity(Intent(this, TimerActivity::class.java)) }
         } else {
+            if (Pomodoro.onBreak(this)) {
+                rows.add(Row("On a Pomodoro break", "Tap to end Pomodoro", "⏱", section = "Running", trailing = Trailing.CHEVRON))
+                todo.add { Pomodoro.clear(this); refresh() }
+            }
             subjects.forEachIndexed { i, s ->
                 rows.add(
                     Row(
@@ -326,7 +350,12 @@ class StudyActivity : AppCompatActivity() {
                                     StudyTimer.begin(this, s.id, minutes)
                                     startActivity(Intent(this, TimerActivity::class.java))
                                 }
-                            },
+                            } + listOf(25 to 5, 50 to 10).map { (work, rest) ->
+                            "Pomodoro $work / $rest" to {
+                                Pomodoro.start(this, s.id, work, rest)
+                                startActivity(Intent(this, TimerActivity::class.java))
+                            }
+                        },
                         icon = { Icons.TIMER }
                     )
                 }

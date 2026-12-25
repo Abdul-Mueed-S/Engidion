@@ -18,7 +18,7 @@ data class Collection(
     val id: Long, val name: String, val type: String, val scope: String,
     val days: Int, val text: String
 ) {
-    fun matches(found: Found, currentSem: Int): Boolean {
+    fun matches(found: Found, currentSem: Int, tags: List<String> = emptyList()): Boolean {
         val item = found.item
         val typeOk = when (type) {
             "PDFs" -> item.mime == "application/pdf"
@@ -31,7 +31,8 @@ data class Collection(
         val semOk = scope == "All semesters" || found.sem == currentSem
         val dateOk = days == 0 ||
                 (found.added > 0 && found.added >= System.currentTimeMillis() - days * 24L * 3600 * 1000)
-        val textOk = text.isEmpty() || item.title.contains(text, ignoreCase = true)
+        val textOk = text.isEmpty() || item.title.contains(text, ignoreCase = true) ||
+                tags.any { it.equals(text.removePrefix("#"), ignoreCase = true) }
         return typeOk && semOk && dateOk && textOk
     }
 }
@@ -160,7 +161,7 @@ class CollectionsActivity : ListActivity() {
     private fun edit(old: Collection?) {
         formDialog(
             if (old == null) "New collection" else "Edit collection",
-            listOf(Field("Name", old?.name ?: "", proper = true), Field("File name contains (optional)", old?.text ?: ""))
+            listOf(Field("Name", old?.name ?: "", proper = true), Field("Name contains, or a #tag (optional)", old?.text ?: ""))
         ) { values ->
             menuSheet("Which files", Collections.TYPES.map { t ->
                 t to {
@@ -198,7 +199,8 @@ class CollectionActivity : AppCompatActivity() {
         }
         setupList(collection.name, adapter)
         val sem = Semester.current(this)
-        hits = Db.get(this).everyItem().filter { collection.matches(it, sem) }
+        val tags = Db.get(this).allTags()
+        hits = Db.get(this).everyItem().filter { collection.matches(it, sem, tags[it.item.id].orEmpty()) }
         findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).subtitle =
             "${hits.size} file(s)"
         adapter.submit(

@@ -29,6 +29,7 @@ fun AppCompatActivity.backupCoverage() {
         yes("Subjects", "${subjects.size} with colours, icons, categories and order"),
         yes("Files", "${files.size - notes} (${Formatter.formatShortFileSize(this, bytes)})"),
         yes("Older file versions", "${items.sumOf { db.versions(it.id).size }}"),
+        yes("Attachments, tags, pinned files and rules", "included"),
         yes("Links", "${items.count { it.type == "link" }}"),
         yes("Notes", "$notes"),
         yes("Tasks", "$tasks"),

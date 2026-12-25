@@ -60,7 +60,7 @@ class FileHit(val item: Item, val subjectId: Long, val subject: String, val sem:
 data class Mark(val id: Long, val time: Long, val present: Boolean)
 
 class Db private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, "vault.db", null, 9) {
+    SQLiteOpenHelper(context, "vault.db", null, 10) {
 
     companion object {
         private const val ITEM_COLUMNS = "SELECT id, title, type, value, mime, unit, fav FROM items"
@@ -77,7 +77,7 @@ class Db private constructor(private val context: Context) :
             "CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, subject_id INTEGER NOT NULL, " +
                     "title TEXT NOT NULL, type TEXT NOT NULL, value TEXT NOT NULL, mime TEXT NOT NULL)"
         )
-        onUpgrade(db, 1, 9)
+        onUpgrade(db, 1, 10)
     }
 
     // Each step runs once, in order, inside one transaction
@@ -149,6 +149,10 @@ class Db private constructor(private val context: Context) :
             db.execSQL("CREATE INDEX idx_versions_item ON versions(item_id)")
             db.execSQL("CREATE INDEX idx_assess_subject ON assess(subject_id)")
             db.execSQL("CREATE INDEX idx_study_subject ON study(subject_id)")
+        }
+        if (oldVersion < 10) {
+            db.execSQL("CREATE TABLE links(kind TEXT NOT NULL, ref INTEGER NOT NULL, item_id INTEGER NOT NULL, page INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind, ref, item_id))")
+            db.execSQL("CREATE TABLE tags(item_id INTEGER NOT NULL, tag TEXT NOT NULL, PRIMARY KEY(item_id, tag))")
         }
     }
 
@@ -222,7 +226,7 @@ class Db private constructor(private val context: Context) :
         if (old != null && old.name != name &&
             allSubjects().none { it.id != id && it.sem == old.sem && it.name == old.name }
         ) {
-            TaskDb.get(context).renameSubject(old.name, name, old.sem)
+            TaskDb.get(context).renameSubject(id, old.name, name, old.sem)
         }
     }
 

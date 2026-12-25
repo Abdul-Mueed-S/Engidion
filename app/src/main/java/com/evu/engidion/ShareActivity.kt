@@ -192,6 +192,7 @@ class ShareActivity : AppCompatActivity() {
         val input = EditText(this).apply {
             hint = "Category name"
             setSingleLine()
+            noCommands()
         }
         val form = LinearLayout(this).apply {
             setPadding(pad, 0, pad, 0)

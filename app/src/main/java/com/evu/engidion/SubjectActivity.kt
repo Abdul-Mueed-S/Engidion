@@ -125,11 +125,16 @@ class SubjectActivity : ListActivity() {
             this.subtitle = if (subject == null) "All semesters"
             else listOf(
                 "Sem ${subject.sem}", subject.category,
-                TaskDb.get(this@SubjectActivity).everything()
-                    .count { it.subject == subject.name && it.kind == "Submission" && !it.done }
+                TaskDb.get(this@SubjectActivity).forSubject(subject)
+                    .count { it.kind == "Submission" && !it.done }
                     .let { if (it > 0) "$it submission(s) pending" else "" }
             ).filter { it.isNotEmpty() }.joinToString("  ·  ")
             if (subject != null) {
+                overview = Overview.box(this@SubjectActivity)
+                menu.add("Page blocks").setOnMenuItemClickListener {
+                    Overview.choose(this@SubjectActivity) { showOverview() }
+                    true
+                }
                 menu.add("Exam mode").setOnMenuItemClickListener {
                     startActivity(
                         android.content.Intent(this@SubjectActivity, ExamActivity::class.java)
@@ -150,6 +155,7 @@ class SubjectActivity : ListActivity() {
         search = findViewById(R.id.search)
         search.hint = "Search"
         search.onTextChanged { refresh() }
+        search.commands()
         val button = if (subject == null) null else "Add"
         cards = CardController(this, adapter, ::refresh, button, ::showAddMenu, ::actions)
         if (subject != null) {
@@ -171,7 +177,16 @@ class SubjectActivity : ListActivity() {
 
     override fun onResume() {
         super.onResume()
+        hitsFor = ""   // text may have been read since
         if (::search.isInitialized) refresh()
+        showOverview()
+    }
+
+    private var overview: android.widget.LinearLayout? = null
+
+    private fun showOverview() {
+        val box = overview ?: return
+        db.subject(subjectId)?.let { Overview.fill(this, box, it) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -206,6 +221,9 @@ class SubjectActivity : ListActivity() {
     private fun categories() = db.items(subjectId).map { it.unit }
         .filter { it.isNotEmpty() }.distinct().sorted()
 
+    private var hitsFor = ""
+    private var hits: Set<Long> = emptySet()
+
     private fun refresh() {
         findViewById<ChipGroup>(R.id.chips)
             .show(listOf(ALL_CHIP, "IMP", "Images", "PDFs", "Links", "Other"), filter) {
@@ -214,7 +232,22 @@ class SubjectActivity : ListActivity() {
             }
         val query = search.text.toString().trim()
         // Words inside scans and photos count as matches too
-        val inside = if (query.length >= 2) db.textHits(query) else emptySet()
+        // Searching scanned text is the slow part, so it runs in the background and redraws when ready
+        if (query.length >= 2 && query != hitsFor) {
+            val wanted = query
+            hitsFor = wanted
+            hits = emptySet()
+            kotlin.concurrent.thread {
+                val found = db.textHits(wanted)
+                runOnUiThread {
+                    if (hitsFor == wanted && !isDestroyed) {
+                        hits = found
+                        refresh()
+                    }
+                }
+            }
+        }
+        val inside: Set<Long> = if (query.length >= 2) hits else emptySet()
         fun visible(item: Item) =
             matchesType(item) && (item.title.contains(query, ignoreCase = true) || item.id in inside)
 
@@ -538,6 +571,7 @@ class SubjectActivity : ListActivity() {
             cards.toggle(item.id)
             return
         }
+        if (subjectId != 0L) Recent.set(this, subjectId, item.id)
         val intent = if (item.type == "link") {
             Intent(Intent.ACTION_VIEW, Uri.parse(item.value))
         } else {
@@ -578,6 +612,49 @@ class SubjectActivity : ListActivity() {
         toast(if (keepText) "Copy made. Open the note to edit it" else "Blank note ready. The old one is under Version history")
     }
 
+    private fun sendTo(item: Item) {
+        val subject = db.subject(subjectId)
+        val tasks = TaskDb.get(this)
+        menuSheet("Send to", listOf<Pair<String, () -> Unit>>(
+            "A new task, due tomorrow" to {
+                askText("New task", "What to do", item.title) { title ->
+                    val due = System.currentTimeMillis() + 24L * 3600 * 1000
+                    val id = tasks.save(Task(0L, title, "", subject?.name.orEmpty(), due, 0, 0, false, subject?.sem ?: 0))
+                    db.link("task", id, item.id, 0)
+                    tasks.get(id)?.let { Reminders.schedule(this, it) }
+                    Widgets.refresh(this)
+                    toast("Task added with this file")
+                }
+            },
+            "An existing task" to {
+                menuSheet("Which task", tasks.all().filter { !it.done }.map { t ->
+                    t.title to { db.link("task", t.id, item.id, 0); toast("Attached") }
+                })
+            },
+            "The scratchpad" to { toScratchpad(item) },
+            (if ("${item.id}" in Pins.ids(this)) "Remove from home screen" else "The home screen") to {
+                Pins.toggle(this, item.id)
+                toast("Done")
+            }
+        ))
+    }
+
+    private fun toScratchpad(item: Item) {
+        val pad = db.items(subjectId).firstOrNull { it.title == NotesActivity.TITLE && it.mime == "text/plain" }
+        val line = "See: ${item.title}" + if (item.type == "link") "  ${item.value}" else ""
+        if (pad == null) {
+            Storage.saveNote(this, subjectId, NotesActivity.TITLE, line)
+        } else {
+            val file = File(pad.value)
+            file.appendText("\n$line")
+            db.setHash(pad.id, Storage.hashOf(file))
+            db.forgetText(pad.id)
+        }
+        Ocr.sweep(this)
+        refresh()
+        toast("Added to the scratchpad")
+    }
+
     private fun options(position: Int) {
         val item = shown.getOrNull(position) ?: return
         if (cards.selecting) {
@@ -610,7 +687,14 @@ class SubjectActivity : ListActivity() {
                     db.setFav(item.id, !item.fav)
                     refresh()
                 },
-                "Share" to { share(item) }
+                "Share" to { share(item) },
+                "Send to…" to { sendTo(item) },
+                "Tags…" to {
+                    askText("Tags, separated by commas", "formula, viva", db.tags(item.id).joinToString(", ")) {
+                        db.setTags(item.id, it.split(","))
+                        refresh()
+                    }
+                }
             ) + extra + listOf<Pair<String, () -> Unit>>(
                 "Rename" to {
                     askText("Rename", "Name", item.title, proper = true) {

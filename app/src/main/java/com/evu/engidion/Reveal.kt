@@ -28,13 +28,21 @@ object Reveal {
         val decor = activity.window.decorView
         if (decor.width == 0 || decor.height == 0) return
         runCatching {
-            val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-            decor.draw(Canvas(bitmap))
+            // Half size is a quarter of the pixels to draw, so the wave starts sooner
+            val bitmap = Bitmap.createBitmap(decor.width / 2, decor.height / 2, Bitmap.Config.ARGB_8888)
+            // A wave still running is dropped, so quick taps never wait or stack up
+            removeOverlay(decor as? ViewGroup)
+            decor.draw(Canvas(bitmap).apply { scale(0.5f, 0.5f) })
             snapshot = bitmap
             this.x = x
             this.y = y
             at = System.currentTimeMillis()
         }
+    }
+
+    private fun removeOverlay(decor: ViewGroup?) {
+        if (decor == null) return
+        for (i in decor.childCount - 1 downTo 0) if (decor.getChildAt(i) is Overlay) decor.removeViewAt(i)
     }
 
     fun play(activity: Activity) {
@@ -46,13 +54,12 @@ object Reveal {
         decor.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         val reach = overlay.farthestCorner(decor.width, decor.height)
         val animator = ValueAnimator.ofFloat(0f, reach).apply {
-            duration = 750
+            duration = 260
             interpolator = android.view.animation.PathInterpolator(0.22f, 0.7f, 0.2f, 1f)
             addUpdateListener { overlay.radius = it.animatedValue as Float }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     decor.removeView(overlay)
-                    bitmap.recycle()
                 }
             })
         }
@@ -81,7 +88,7 @@ object Reveal {
         private val feather = 56f * context.resources.displayMetrics.density
 
         init {
-            isClickable = true   // taps wait until the animation is over
+            isClickable = false  // taps pass through while the wave runs
             setLayerType(LAYER_TYPE_HARDWARE, null)
         }
 
@@ -91,7 +98,7 @@ object Reveal {
         }
 
         override fun onDraw(canvas: Canvas) {
-            canvas.drawBitmap(old, 0f, 0f, null)
+            canvas.drawBitmap(old, null, android.graphics.Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
             val r = radius + feather * 0.5f
             if (r > 1f) {
                 val inner = ((r - feather) / r).coerceIn(0f, 0.99f)

@@ -112,9 +112,17 @@ class LauncherActivity : AppCompatActivity() {
     private val widgetHost by lazy { AppWidgetHost(this, 1024) }
     private val widgetManager by lazy { AppWidgetManager.getInstance(this) }
     private var pendingWidget = -1
+    /** Set while the widget being added belongs to an app's pop-up. */
+    private var popupFor: String?
+        get() = prefs().getString("popup_for", null)
+        set(value) { prefs().edit().putString("popup_for", value).apply() }
     private lateinit var widgetScroll: ScrollView
     private lateinit var hint: TextView
     private var startedAtTop = true
+    private var startedOnBar = false
+    private lateinit var alphabet: AlphabetBar
+    private lateinit var feed: NotificationFeed
+    private lateinit var nowCard: NowCard
     private var startedOnScrollingWidgets = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -146,6 +154,12 @@ class LauncherActivity : AppCompatActivity() {
             addView(homeLayer, FrameLayout.LayoutParams(-1, -1))
             addView(drawer.view, FrameLayout.LayoutParams(-1, -1))
         }
+        alphabet = AlphabetBar(this) { letter ->
+            openDrawer()
+            drawer.showLetter(letter)
+        }
+        root.addView(alphabet, FrameLayout.LayoutParams(dp(24), -1, Gravity.END).apply { topMargin = dp(90); bottomMargin = dp(90) })
+        alphabet.visibility = if (flag("alphabet", true)) View.VISIBLE else View.GONE
         setContentView(root)
         root.padForSystemBars()
         drawer.view.visibility = View.GONE
@@ -158,6 +172,20 @@ class LauncherActivity : AppCompatActivity() {
         super.onStart()
         if (AppPrefs.version(this) != versionAtStart) { recreate(); return }
         refreshDock()
+        NotifyService.listener = { feed.refresh() }
+        feed.refresh()
+        Rules.checkExams(this)
+        if (!flag("guide_done", false)) {
+            prefs().edit().putBoolean("guide_done", true).apply()
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Your home screen")
+                .setMessage("Swipe up for apps.\nSlide the letters on the right to jump to an app.\n" +
+                        "Swipe a favourite right for more.\nHold an empty spot for settings.\n" +
+                        "Type / in a search bar to jump to any screen.")
+                .setPositiveButton("Got it", null)
+                .show()
+        }
+        nowCard.refresh(this)
         kotlin.concurrent.thread {
             val list = MyApps.installed(this)
             runOnUiThread { drawer.setApps(list) }
@@ -168,6 +196,7 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        NotifyService.listener = null
         try { widgetHost.stopListening() } catch (e: Exception) { }
     }
 
@@ -188,7 +217,10 @@ class LauncherActivity : AppCompatActivity() {
             val area = android.graphics.Rect()
             startedOnScrollingWidgets = widgetScroll.getGlobalVisibleRect(area) &&
                     area.contains(ev.rawX.toInt(), ev.rawY.toInt()) && widgetScroll.canScrollVertically(1)
+            val bar = android.graphics.Rect()
+            startedOnBar = alphabet.getGlobalVisibleRect(bar) && bar.contains(ev.rawX.toInt(), ev.rawY.toInt())
         }
+        if (startedOnBar) return super.dispatchTouchEvent(ev)
         val flung = detector.onTouchEvent(ev)
         if (flung && ev.actionMasked == MotionEvent.ACTION_UP) {
             // A swipe must not also count as a tap on whatever was under the finger
@@ -254,6 +286,10 @@ class LauncherActivity : AppCompatActivity() {
 
         panels = HomePanels(this)
         homeLayer.addView(panels.view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        nowCard = NowCard(this)
+        homeLayer.addView(nowCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        feed = NotificationFeed(this)
+        homeLayer.addView(feed, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         widgetBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         widgetScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(widgetBox, ViewGroup.LayoutParams(-1, -2)) }
         homeLayer.addView(widgetScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
@@ -276,29 +312,50 @@ class LauncherActivity : AppCompatActivity() {
         homeLayer.addView(dock, LinearLayout.LayoutParams(-1, -2))
     }
 
-    /** The row of favourite apps. No background, only the icons, as on Nothing OS. */
+    /** Favourite apps: a list with names, or a row of icons. Swipe one right for its pop-up. */
     fun refreshDock() {
+        val vertical = MyApps.vertical(this)
         dock.removeAllViews()
         dock.visibility = if (flag("dock", true)) View.VISIBLE else View.GONE
-        fun add(icon: android.graphics.drawable.Drawable?, label: String, onClick: () -> Unit, onHold: (() -> Unit)? = null) {
-            dock.addView(ImageView(this).apply {
+        dock.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        dock.background = if (vertical) null
+        else GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(0x33000000) }
+
+        fun add(icon: android.graphics.drawable.Drawable?, label: String, onClick: () -> Unit, onSwipe: (() -> Unit)? = null) {
+            val view: View = if (vertical) LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(ImageView(context).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(dp(34), dp(34)))
+                addView(shadowed(TextView(context).apply {
+                    text = label
+                    textSize = 17f
+                    maxLines = 1
+                }), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(16) })
+            } else ImageView(this).apply {
                 setImageDrawable(icon)
-                contentDescription = label
                 setPadding(dp(6), dp(6), dp(6), dp(6))
-                setOnClickListener { onClick() }
-                pressable()
-                if (onHold != null) setOnLongClickListener { onHold(); true }
-            }, LinearLayout.LayoutParams(0, dp(60), 1f))
-        }
-        add(packageManager.getApplicationIcon(packageName), "Engidion", { startActivity(Intent(this, MainActivity::class.java)) })
-        MyApps.list(this).mapNotNull { MyApps.entry(this, it) }.take(MyApps.DOCK).forEach { e ->
-            add(e.icon, e.label, { MyApps.open(this, e.pkg) }, {
-                menuSheet(e.label, listOf<Pair<String, () -> Unit>>(
-                    "Remove from home row" to { MyApps.remove(this, e.pkg); refreshDock() }
-                ), icon = { Icons.DELETE })
+            }
+            view.contentDescription = label
+            view.setOnClickListener { onClick() }
+            val swipes = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                    if (e1 == null || onSwipe == null || e2.x - e1.x < dp(48) || abs(vx) < abs(vy)) return false
+                    view.isPressed = false
+                    onSwipe()
+                    return true
+                }
             })
+            view.setOnTouchListener { _, ev -> swipes.onTouchEvent(ev) }
+            if (onSwipe != null) view.setOnLongClickListener { onSwipe(); true }
+            dock.addView(view, if (vertical) LinearLayout.LayoutParams(-1, dp(46)) else LinearLayout.LayoutParams(0, dp(60), 1f))
         }
-        add(LineIcon(Icons.GRID, ink), "All apps", { openDrawer() })
+
+        add(packageManager.getApplicationIcon(packageName), "Engidion",
+            { startActivity(Intent(this, MainActivity::class.java)) }, { Popups.subjects(this) })
+        MyApps.list(this).mapNotNull { MyApps.entry(this, it) }
+            .take(MyApps.dockSize(this)).forEach { e ->
+                add(e.icon, e.label, { MyApps.open(this, e.pkg) }, { Popups.app(this, e) })
+            }
+        if (!vertical) add(LineIcon(Icons.GRID, ink), "All apps", { openDrawer() })
     }
 
     // ------------------------------------------------------------------ hold the home screen
@@ -317,7 +374,12 @@ class LauncherActivity : AppCompatActivity() {
             Triple("Show the clock", flag("clock", true), {
                 flip("clock", true); clock.visibility = if (flag("clock", true)) View.VISIBLE else View.GONE
             }),
-            Triple("Show the favourites row", flag("dock", true), { flip("dock", true); refreshDock() }),
+            Triple("Show favourites", flag("dock", true), { flip("dock", true); refreshDock() }),
+            Triple("Favourites as a list", MyApps.vertical(this), { flip("vertical", true); refreshDock() }),
+            Triple("Alphabet bar", flag("alphabet", true), {
+                flip("alphabet", true); alphabet.visibility = if (flag("alphabet", true)) View.VISIBLE else View.GONE
+            }),
+            Triple("Stack widgets (swipe sideways)", flag("stack", false), { flip("stack", false); loadWidgets() }),
             Triple("On for class and study time", FocusHome.auto(this), { FocusHome.setAuto(this, !FocusHome.auto(this)) }),
             Triple("Double-tap to lock", flag("lock", false), { flip("lock", false); lockSetting() }),
             Triple("Show apps as a list", DrawerData.listView(this), { DrawerData.setListView(this, !DrawerData.listView(this)) }),
@@ -385,17 +447,26 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun loadWidgets() {
         widgetBox.removeAllViews()
-        savedWidgets().forEach { addWidgetView(it) }
+        var ids = savedWidgets()
+        if (flag("stack", false) && ids.size > 1) {
+            val stack = SwipeStack(this)
+            ids.take(4).forEach { addWidgetView(it, stack) }
+            stack.show(0)
+            widgetBox.addView(stack, LinearLayout.LayoutParams(-1, -2))
+            ids = ids.drop(4)
+        }
+        ids.forEach { addWidgetView(it) }
     }
 
-    private fun addWidgetView(id: Int) {
+    private fun addWidgetView(id: Int, into: ViewGroup = widgetBox) {
         val info = widgetManager.getAppWidgetInfo(id)
         if (info == null) { saveWidgets(savedWidgets() - id); return }
         val view: AppWidgetHostView = widgetHost.createView(applicationContext, id, info)
         view.setAppWidget(id, info)
         val height = maxOf(dp(72), info.minHeight)
         val w = resources.displayMetrics.widthPixels
-        widgetBox.addView(view, LinearLayout.LayoutParams(-1, height).apply { bottomMargin = dp(8) })
+        if (into === widgetBox) into.addView(view, LinearLayout.LayoutParams(-1, height).apply { bottomMargin = dp(8) })
+        else into.addView(view, FrameLayout.LayoutParams(-1, height))
         view.post {
             val wDp = (view.width.coerceAtLeast(w - dp(44)) / resources.displayMetrics.density).toInt()
             val hDp = (height / resources.displayMetrics.density).toInt()
@@ -445,12 +516,50 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun finishWidget(id: Int) {
-        saveWidgets(savedWidgets() + id)
-        addWidgetView(id)
+        val app = popupFor
+        popupFor = null
+        if (app != null) {
+            prefs().edit().putInt("popup_$app", id).apply()
+            toast("Added. Swipe the favourite again to see it")
+        } else {
+            saveWidgets(savedWidgets() + id)
+            loadWidgets()
+        }
         pendingWidget = -1
     }
 
+    fun popupWidget(pkg: String) = prefs().getInt("popup_$pkg", -1)
+
+    fun choosePopupWidget(pkg: String) {
+        val providers = widgetManager.installedProviders.filter { it.provider.packageName == pkg }
+        if (providers.isEmpty()) { toast("That app has no widgets"); return }
+        menuSheet("Widget for the pop-up", providers.map { p ->
+            p.loadLabel(packageManager) to { popupFor = pkg; startWidget(p) }
+        })
+    }
+
+    fun removePopupWidget(pkg: String) {
+        val id = popupWidget(pkg)
+        if (id >= 0) widgetHost.deleteAppWidgetId(id)
+        prefs().edit().remove("popup_$pkg").apply()
+    }
+
+    fun showPopupWidget(pkg: String) {
+        val id = popupWidget(pkg)
+        val info = widgetManager.getAppWidgetInfo(id) ?: return removePopupWidget(pkg)
+        val view = widgetHost.createView(applicationContext, id, info)
+        view.setAppWidget(id, info)
+        val box = FrameLayout(this)
+        box.addView(view, FrameLayout.LayoutParams(-1, maxOf(dp(160), info.minHeight)))
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setView(box)
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Remove widget") { _, _ -> removePopupWidget(pkg) }
+            .show()
+    }
+
     private fun cancelWidget() {
+        popupFor = null
         if (pendingWidget >= 0) widgetHost.deleteAppWidgetId(pendingWidget)
         pendingWidget = -1
     }
@@ -484,24 +593,29 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun arrangeMenu() {
         menuSheet("Arrange", listOf<Pair<String, () -> Unit>>(
-            "Move a panel" to { reorderPanels() },
-            "Move a widget up" to { reorderWidgets() }
-        ), icon = { listOf(Icons.SORT, Icons.UP)[it] })
+            "Panels" to { reorderPanels() },
+            "Widgets" to { reorderWidgets() },
+            "Favourites" to { reorderFavourites() }
+        ), icon = { Icons.SORT })
     }
 
     private fun reorderWidgets() {
         val ids = savedWidgets()
         if (ids.size < 2) { toast("Add at least two widgets to arrange them"); return }
         val pm = packageManager
-        menuSheet("Tap a widget to move it up", ids.mapIndexed { i, id ->
-            (widgetManager.getAppWidgetInfo(id)?.loadLabel(pm)?.toString() ?: "Widget") to {
-                val moved = ids.toMutableList()
-                if (i == 0) { moved.removeAt(0); moved.add(id) } else { moved[i] = moved[i - 1]; moved[i - 1] = id }
-                saveWidgets(moved)
-                loadWidgets()
-                reorderWidgets()
-            }
-        })
+        reorderDialog("Drag to arrange", ids.map { it to (widgetManager.getAppWidgetInfo(it)?.loadLabel(pm)?.toString() ?: "Widget") }) {
+            saveWidgets(it)
+            loadWidgets()
+        }
+    }
+
+    private fun reorderFavourites() {
+        val apps = MyApps.list(this).mapNotNull { MyApps.entry(this, it) }
+        if (apps.size < 2) { toast("Add at least two favourites"); return }
+        reorderDialog("Drag to arrange", apps.map { it.pkg to it.label }) {
+            MyApps.reorder(this, it)
+            refreshDock()
+        }
     }
 
     // ------------------------------------------------------------------ choosing the panels
@@ -531,15 +645,10 @@ class LauncherActivity : AppCompatActivity() {
     private fun reorderPanels() {
         val order = HomePanels.order(this)
         if (order.size < 2) { toast("Show at least two widgets to arrange them"); choosePanels(); return }
-        menuSheet("Tap a widget to move it up", order.mapIndexed { i, id ->
-            HomePanels.ALL.first { it.first == id }.second to {
-                val moved = order.toMutableList()
-                if (i == 0) { moved.removeAt(0); moved.add(id) } else { moved[i] = moved[i - 1]; moved[i - 1] = id }
-                HomePanels.save(this, moved)
-                rebuildPanels()
-                reorderPanels()
-            }
-        })
+        reorderDialog("Drag to arrange", order.map { id -> id to HomePanels.ALL.first { it.first == id }.second }) {
+            HomePanels.save(this, it)
+            rebuildPanels()
+        }
     }
 
     // ------------------------------------------------------------------ opening and closing the drawer

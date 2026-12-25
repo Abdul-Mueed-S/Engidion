@@ -38,8 +38,8 @@ class ExamActivity : AppCompatActivity() {
             add(Row(title, detail, "", trailing = Trailing.NONE, grouped = true, section = section))
 
         val now = System.currentTimeMillis()
-        val coming = TaskDb.get(this).everything()
-            .filter { it.sem == subject.sem && it.subject == subject.name && !it.done }
+        val coming = TaskDb.get(this).forSubject(subject)
+            .filter { !it.done }
             .filter { (it.kind == "Exam" || it.kind == "Test") && it.nextDue() >= now }
             .sortedBy { it.nextDue() }
         if (coming.isEmpty()) note("No exam or test ahead", "Add a task of type Exam or Test", "Countdown")

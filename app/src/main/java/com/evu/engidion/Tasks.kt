@@ -55,7 +55,7 @@ data class Task(
 fun formatWhen(time: Long) = DateFormat.format("EEE, d MMM · h:mm a", time).toString()
 
 class TaskDb private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, "tasks.db", null, 5) {
+    SQLiteOpenHelper(context, "tasks.db", null, 6) {
 
     companion object {
         @Volatile private var instance: TaskDb? = null
@@ -69,13 +69,14 @@ class TaskDb private constructor(private val context: Context) :
             "CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, note TEXT, " +
                     "subject TEXT, due INTEGER, lead INTEGER, every INTEGER, done INTEGER)"
         )
-        onUpgrade(db, 1, 5)
+        onUpgrade(db, 1, 6)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE tasks ADD COLUMN sem INTEGER NOT NULL DEFAULT 1")
         if (oldVersion < 3) db.execSQL("ALTER TABLE tasks ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 4) db.execSQL("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 6) db.execSQL("ALTER TABLE tasks ADD COLUMN subject_id INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 5) {
             db.execSQL(
                 "CREATE TABLE steps(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, " +
@@ -133,11 +134,20 @@ class TaskDb private constructor(private val context: Context) :
         writableDatabase.delete("tasks", null, null)
     }
 
-    fun renameSubject(old: String, new: String, sem: Int) {
+    fun renameSubject(id: Long, old: String, new: String, sem: Int) {
         writableDatabase.update(
             "tasks", ContentValues().apply { put("subject", new) },
-            "subject=? AND sem=?", arrayOf(old, "$sem")
+            "subject_id=? OR (subject=? AND sem=?)", arrayOf("$id", old, "$sem")
         )
+    }
+
+    /** A subject's tasks by its id. Tasks saved before ids were stored are matched by name. */
+    fun forSubject(subject: Subject): List<Task> {
+        val ids = readableDatabase.rawQuery(
+            "SELECT id FROM tasks WHERE trashed = 0 AND (subject_id=? OR (subject_id=0 AND subject=? AND sem=?))",
+            arrayOf("${subject.id}", subject.name, "${subject.sem}")
+        ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+        return everything().filter { it.id in ids }
     }
 
     /** Tasks of every semester. */
@@ -174,6 +184,8 @@ class TaskDb private constructor(private val context: Context) :
             put("every", task.every)
             put("done", if (task.done) 1 else 0)
             put("kind", task.kind)
+            val sem = if (task.sem != 0) task.sem else Semester.current(context)
+            put("subject_id", Db.get(context).allSubjects().find { it.sem == sem && it.name == task.subject }?.id ?: 0L)
             if (task.sem != 0) put("sem", task.sem)
         }
         if (task.id == 0L) {
@@ -297,6 +309,11 @@ object Reminders {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
             .setAutoCancel(true)
+        if (Db.get(context).linked("task", task.id).isNotEmpty()) {
+            builder.addAction(0, "Open files", PendingIntent.getActivity(
+                context, task.id.toInt(), LinkActivity.intent(context, "task", task.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS
+            ))
+        }
         if (task.every == 0) builder.addAction(0, "Mark done", broadcast(context, DONE, task.id))
         manager.notify(task.id.toInt(), builder.build())
     }

@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="lock_service_description">Lets the Engidion home screen lock your phone when you double-tap an empty spot. It does not read anything on your screen.</string>
+    <string name="lock_service_description">Lets Engidion lock the phone on a double-tap, and leave Shorts and Reels. To do this it can see which app is open and what is on screen. Nothing is stored or sent.</string>
 </resources>

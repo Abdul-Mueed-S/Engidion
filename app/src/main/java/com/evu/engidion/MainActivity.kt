@@ -58,8 +58,9 @@ class MainActivity : ListActivity() {
         findViewById<RecyclerView>(R.id.list).adapter = adapter
         applyLayout()
         search = findViewById(R.id.search)
-        search.hint = "Search subjects"
+        search.hint = "Search subjects, or /today"
         search.onTextChanged { refresh() }
+        search.commands()
 
         addBottomBar()
         cards = CardController(this, adapter, ::refresh, "New subject", ::newSubject, ::actions)
@@ -317,9 +318,19 @@ class MainActivity : ListActivity() {
     private fun categories() = db.subjects().map { it.category }
         .filter { it.isNotEmpty() }.distinct().sorted()
 
+    private var loadTicket = 0
+
+    /** Reads off the main thread and draws back on it. Only the newest request is drawn. */
     private fun refresh() {
-        val all = sorted(db.subjects())
-        val categories = categories()
+        val mine = ++loadTicket
+        kotlin.concurrent.thread {
+            val all = sorted(db.subjects())
+            val categories = all.map { it.category }.filter { it.isNotEmpty() }.distinct().sorted()
+            runOnUiThread { if (mine == loadTicket && !isDestroyed) render(all, categories) }
+        }
+    }
+
+    private fun render(all: List<Subject>, categories: List<String>) {
         if (category != ALL_CHIP && category !in categories) category = ALL_CHIP
         findViewById<ChipGroup>(R.id.chips).show(
             listOf(ALL_CHIP) + categories + NEW_CHIP, category,
